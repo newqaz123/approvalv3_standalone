@@ -177,15 +177,9 @@ describe("Gapforimprove regressions", () => {
 		);
 		const analyticsPage = read("src/components/analytics/analytics-page.tsx");
 
-		assert.match(requestTable, /const \[data, setData\] = useState/);
-		assert.match(
-			requestTable,
-			/useEffect\(\(\) => \{\s*setData\(initialData\);?\s*\}, \[initialData\]\)/,
-		);
-		assert.match(
-			listWithFilters,
-			/useEffect\(\(\) => \{\s*setRequests\(initialRequests\)\s*\}, \[initialRequests\]\)/,
-		);
+		assert.match(requestTable, /useReactTable\(\{\s*data,/);
+		assert.match(listWithFilters, /<RequestTable\s+initialData=\{requests\}/);
+		assert.match(listWithFilters, /\[initialRequests, refreshSignal, refreshData\]/);
 		assert.match(listWithFilters, /cache: 'no-store'/);
 		assert.match(listWithFilters, /approvalapp:request-data-changed/);
 		assert.match(listClient, /refreshSignal=\{requestListRefreshSignal\}/);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from '@/lib/i18n/client'
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useRef } from "react";
 import {
 	ColumnDef,
 	flexRender,
@@ -9,7 +9,7 @@ import {
 	useReactTable,
 } from "@tanstack/react-table";
 import { format } from "date-fns";
-import { FileText, Clock, Check } from "lucide-react";
+import { FileText, Clock, Check, Archive } from "lucide-react";
 import {
 	Table,
 	TableBody,
@@ -18,6 +18,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { ArchiveRequestDialog } from "./archive-request-dialog";
 import { StatusBadge } from "./status-badge";
 import { RequestModalRouter } from "./request-modal-router";
 import { RejectedBadge } from "./rejected-badge";
@@ -59,22 +61,44 @@ export type RequestListRow = {
 interface RequestTableProps {
 	initialData: RequestListRow[];
 	onDataRefresh?: () => void;
+	canArchive?: boolean;
+	onArchived?: (requestId: string) => void;
 }
 
 export function RequestTable({
-	initialData,
+	initialData: data,
 	onDataRefresh,
+	canArchive = false,
+	onArchived,
 }: RequestTableProps) {
 	const t = useTranslations();
-	const [data, setData] = useState<RequestListRow[]>(initialData);
 	const [selectedRequestId, setSelectedRequestId] = useState<string | null>(
 		null,
 	);
 	const [isModalOpen, setIsModalOpen] = useState(false);
 
-	useEffect(() => {
-		setData(initialData);
-	}, [initialData]);
+	const [archiveTarget, setArchiveTarget] = useState<Pick<RequestListRow, "id" | "title"> | null>(null);
+	const archiveTrigger = useRef<HTMLButtonElement | null>(null);
+	const listRegion = useRef<HTMLDivElement | null>(null);
+	const showArchive = canArchive && Boolean(onArchived);
+
+	const renderArchiveButton = useCallback((request: RequestListRow, mobile = false) => (
+		<Button
+			type="button"
+			variant="outline"
+			size="sm"
+			className={mobile ? "min-h-11" : undefined}
+			aria-label={t('requests.archiveRequestLabel', { title: request.title })}
+			onClick={(event) => {
+				event.stopPropagation();
+				archiveTrigger.current = event.currentTarget;
+				setArchiveTarget({ id: request.id, title: request.title });
+			}}
+		>
+			<Archive aria-hidden="true" className="mr-1.5 h-4 w-4" />
+			{t('admin.archive')}
+		</Button>
+	), [t]);
 
 	// Memoize event handler to prevent unnecessary re-renders
 	const handleRowClick = useCallback((requestId: string) => {
@@ -84,7 +108,7 @@ export function RequestTable({
 
 	const handleRowKeyDown = useCallback(
 		(event: React.KeyboardEvent<HTMLTableRowElement>, requestId: string) => {
-			if (event.key === "Enter" || event.key === " ") {
+			if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
 				event.preventDefault();
 				handleRowClick(requestId);
 			}
@@ -239,27 +263,39 @@ export function RequestTable({
 					);
 				},
 			},
+			...(showArchive ? [{
+				id: "archive",
+				header: t('requests.archiveActions'),
+				size: 112,
+				cell: ({ row }) => renderArchiveButton(row.original),
+			} satisfies ColumnDef<RequestListRow>] : []),
 		],
-		[t],
+		[t, showArchive, renderArchiveButton],
 	);
 
 	const table = useReactTable({
 		data,
 		columns,
 		getCoreRowModel: getCoreRowModel(),
+		getRowId: (row) => row.id,
 	});
 
 	return (
-		<>
+		<div ref={listRegion} tabIndex={-1}>
 			{/* Mobile card view */}
 			<div className="md:hidden space-y-3">
 				{data.length > 0 ? (
 					data.map((request) => (
-						<RequestCard
-							key={request.id}
-							request={request}
-							onTap={handleRowClick}
-						/>
+						showArchive ? (
+							<div key={request.id} className="overflow-hidden rounded-lg border bg-card shadow-sm">
+								<RequestCard request={request} onTap={handleRowClick} embedded />
+								<div className="flex justify-end border-t px-3 py-1">
+									{renderArchiveButton(request, true)}
+								</div>
+							</div>
+						) : (
+							<RequestCard key={request.id} request={request} onTap={handleRowClick} />
+						)
 					))
 				) : (
 					<RequestCardsEmptyState />
@@ -268,7 +304,7 @@ export function RequestTable({
 
 			{/* Desktop table view */}
 			<div className="hidden md:block border rounded-md">
-				<Table className="min-w-[1220px] table-fixed">
+				<Table className={cn("table-fixed", showArchive ? "min-w-[1332px]" : "min-w-[1220px]")}>
 					<TableHeader>
 						{table.getHeaderGroups().map((headerGroup) => (
 							<TableRow key={headerGroup.id}>
@@ -345,6 +381,20 @@ export function RequestTable({
 					onActionComplete={onDataRefresh}
 				/>
 			)}
-		</>
+			{showArchive && onArchived && (
+				<ArchiveRequestDialog
+					request={archiveTarget}
+					onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}
+					onArchived={onArchived}
+					onCloseAutoFocus={(event) => {
+						event.preventDefault();
+						const trigger = archiveTrigger.current;
+						if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus();
+						else listRegion.current?.focus();
+						archiveTrigger.current = null;
+					}}
+				/>
+			)}
+		</div>
 	);
 }

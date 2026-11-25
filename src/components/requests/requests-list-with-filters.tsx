@@ -7,6 +7,7 @@ import type { GetRequestsFilters } from '@/server-actions/requests'
 
 interface RequestsListWithFiltersProps {
   initialRequests: RequestListRow[]
+  canArchive: boolean
   departments: Array<{ id: string; name: string }>
   requesters: Array<{ id: string; name: string }>
   refreshSignal?: number
@@ -15,19 +16,17 @@ interface RequestsListWithFiltersProps {
 
 export function RequestsListWithFilters({
   initialRequests,
+  canArchive,
   departments,
   requesters,
   refreshSignal = 0,
   onFiltersChange,
 }: RequestsListWithFiltersProps) {
   const [requests, setRequests] = useState<RequestListRow[]>(initialRequests)
-  const [filters, setFilters] = useState<GetRequestsFilters>({ wrStatus: DEFAULT_WR_FILTER })
+  const filtersRef = useRef<GetRequestsFilters>({ wrStatus: DEFAULT_WR_FILTER })
   const [isLoading, setIsLoading] = useState(false)
-  const hasMountedRef = useRef(false)
-
-  useEffect(() => {
-    setRequests(initialRequests)
-  }, [initialRequests])
+  const fetchVersion = useRef(0)
+  const previousServerData = useRef({ initialRequests, refreshSignal })
 
   const buildSearchParams = (activeFilters: GetRequestsFilters) => {
     const params = new URLSearchParams()
@@ -51,52 +50,42 @@ export function RequestsListWithFilters({
     return params
   }
 
-  const handleFilterChange = async (newFilters: GetRequestsFilters) => {
-    setFilters(newFilters)
-    onFiltersChange?.(newFilters)
-    setIsLoading(true)
-
-    try {
-      const response = await fetch('/api/requests?' + buildSearchParams(newFilters), {
-        cache: 'no-store',
-      })
-
-      if (response.ok) {
-        const data = await response.json()
-        setRequests(data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch filtered requests:', error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   const refreshData = useCallback(async () => {
+    const version = ++fetchVersion.current
     setIsLoading(true)
     try {
-      const response = await fetch('/api/requests?' + buildSearchParams(filters), {
+      const response = await fetch('/api/requests?' + buildSearchParams(filtersRef.current), {
         cache: 'no-store',
       })
       if (response.ok) {
         const data = await response.json()
-        setRequests(data)
+        if (version === fetchVersion.current) setRequests(data)
       }
     } catch (error) {
       console.error('Failed to refresh requests:', error)
     } finally {
-      setIsLoading(false)
+      if (version === fetchVersion.current) setIsLoading(false)
     }
-  }, [filters])
+  }, [])
+
+  const handleFilterChange = (newFilters: GetRequestsFilters) => {
+    filtersRef.current = newFilters
+    onFiltersChange?.(newFilters)
+    void refreshData()
+  }
+
+  const handleArchived = useCallback((requestId: string) => {
+    setRequests((current) => current.filter((request) => request.id !== requestId))
+    void refreshData()
+  }, [refreshData])
 
   useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true
-      return
-    }
-
-    refreshData()
-  }, [refreshSignal, refreshData])
+    const previous = previousServerData.current
+    if (previous.initialRequests === initialRequests && previous.refreshSignal === refreshSignal) return
+    previousServerData.current = { initialRequests, refreshSignal }
+    // Revalidation returns the server's default list, not the active filter results.
+    void refreshData()
+  }, [initialRequests, refreshSignal, refreshData])
 
   useEffect(() => {
     window.addEventListener('approvalapp:request-data-changed', refreshData)
@@ -119,7 +108,12 @@ export function RequestsListWithFilters({
         aria-busy={isLoading}
         className={isLoading ? 'opacity-60 transition-opacity' : 'transition-opacity'}
       >
-        <RequestTable initialData={requests} onDataRefresh={refreshData} />
+        <RequestTable
+          initialData={requests}
+          onDataRefresh={refreshData}
+          canArchive={canArchive}
+          onArchived={handleArchived}
+        />
       </div>
     </div>
   )

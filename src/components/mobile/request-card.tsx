@@ -2,6 +2,7 @@
 
 import { useTranslations } from '@/lib/i18n/client'
 import { FileText, ChevronRight, Clock, UserCircle, Check } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { StatusBadge } from "@/components/requests/status-badge";
 import { RejectedBadge } from "@/components/requests/rejected-badge";
@@ -43,6 +44,7 @@ interface RequestCardProps {
 	showRequester?: boolean;
 	showDepartment?: boolean;
 	showApprovalProgress?: boolean;
+	embedded?: boolean;
 }
 
 export function RequestCard({
@@ -51,6 +53,7 @@ export function RequestCard({
 	showRequester = false,
 	showDepartment = false,
 	showApprovalProgress = false,
+	embedded = false,
 }: RequestCardProps) {
 	const t = useTranslations();
 	const date = new Date(request.createdAt);
@@ -59,7 +62,10 @@ export function RequestCard({
 	return (
 		<button
 			onClick={() => onTap(request.id)}
-			className="w-full text-left bg-white border border-gray-200 rounded-lg p-4 shadow-sm hover:shadow-md active:bg-gray-50 transition-all min-h-[64px] flex flex-col justify-between"
+			className={cn(
+				"w-full text-left bg-white p-4 active:bg-gray-50 transition-all min-h-[64px] flex flex-col justify-between",
+				embedded ? "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500" : "border border-gray-200 rounded-lg shadow-sm hover:shadow-md",
+			)}
 		>
 			{/* Top row: Title + Chevron */}
 			<div className="flex items-start justify-between gap-3 mb-2">

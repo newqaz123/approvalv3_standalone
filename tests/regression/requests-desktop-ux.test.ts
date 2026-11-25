@@ -89,7 +89,7 @@ describe("Requests desktop data flow and header", () => {
 		// closes the modal on every refresh event.
 		assert.doesNotMatch(listWithFilters, /isLoading \? \(/);
 		assert.match(listWithFilters, /aria-busy=\{isLoading\}/);
-		assert.match(listWithFilters, /<RequestTable initialData=\{requests\}/);
+		assert.match(listWithFilters, /<RequestTable\s+initialData=\{requests\}/);
 	});
 
 	it("retains the Requests heading, supporting copy, actions, and mobile stack", () => {
@@ -113,7 +113,7 @@ describe("Requests desktop table proportions and keyboard rows", () => {
 	const requestCard = read("src/components/mobile/request-card.tsx");
 
 	it("uses fixed desktop proportions, taller scan rows, and keyboard activation", () => {
-		assert.match(table, /<Table className="min-w-\[[^\]]+\] table-fixed"/);
+		assert.match(table, /<Table className=[^\n]*table-fixed[^\n]*min-w-\[/);
 		assert.match(table, /line-clamp-2/);
 		assert.match(table, /whitespace-nowrap/);
 		assert.match(table, /<TableCell[^>]*className="h-\[60px\] py-3"/);

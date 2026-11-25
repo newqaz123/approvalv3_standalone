@@ -15,12 +15,14 @@ import { toast } from 'sonner'
 
 interface RequestsListClientProps {
   initialRequests: any[]
+  canArchive: boolean
   departments: Array<{ id: string; name: string }>
   requesters: Array<{ id: string; name: string }>
 }
 
 export function RequestsListClient({
   initialRequests,
+  canArchive,
   departments,
   requesters,
 }: RequestsListClientProps) {
@@ -113,6 +115,7 @@ export function RequestsListClient({
 
       <RequestsListWithFilters
         initialRequests={initialRequests}
+        canArchive={canArchive}
         departments={departments}
         requesters={requesters}
         refreshSignal={requestListRefreshSignal}

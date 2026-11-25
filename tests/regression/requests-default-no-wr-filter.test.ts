@@ -54,7 +54,7 @@ describe('requests page defaults to the no-WR filter', () => {
     const list = read('src/components/requests/requests-list-with-filters.tsx')
     assert.match(
       list,
-      /useState<GetRequestsFilters>\(\{ wrStatus: DEFAULT_WR_FILTER \}\)/,
+      /use(?:State|Ref)<GetRequestsFilters>\(\{ wrStatus: DEFAULT_WR_FILTER \}\)/,
     )
   })
 })
