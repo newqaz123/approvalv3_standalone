@@ -130,8 +130,16 @@ export function AddChildUnitPopover({
     setSaving(true)
     setError(null)
     try {
-      await createOrganizationUnit({ name: trimmed, parentId: unit.id })
-    } catch (err) {
+      const result = await createOrganizationUnit({ name: trimmed, parentId: unit.id })
+      if ('errorKey' in result) {
+        if (session === sessionRef.current) {
+          savingRef.current = false
+          setSaving(false)
+          setError(t(result.errorKey))
+        }
+        return
+      }
+    } catch {
       if (session !== sessionRef.current) return
       // Failure keeps the typed name so the admin can correct it.
       savingRef.current = false
@@ -199,7 +207,10 @@ export function AddChildUnitPopover({
           name={name}
           error={error}
           saving={saving}
-          onNameChange={setName}
+          onNameChange={(value) => {
+            setName(value)
+            setError(null)
+          }}
           onSave={() => {
             void handleSave()
           }}

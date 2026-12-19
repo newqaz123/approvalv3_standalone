@@ -12,10 +12,9 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
-import {
-  CreateUnitDialogView,
-  createUnitParentOptions,
-} from '@/components/organization/CreateUnitDialog'
+import { CreateUnitDialogView } from '@/components/organization/CreateUnitDialog'
+import { CompanySetupPanel } from '@/components/organization/CompanySetupPanel'
+import { unitPathRows } from '@/lib/organization/unit-tree'
 
 const read = (path: string) => readFileSync(path, 'utf8')
 
@@ -37,9 +36,27 @@ function unit(
   }
 }
 
-describe('createUnitParentOptions', () => {
-  it('lists only active units sorted by name — every unit is a legal parent (the root exists from setup only)', () => {
-    const options = createUnitParentOptions([
+describe('company setup', () => {
+  it('asks for a name only on a blank chart and identifies the company to restore', () => {
+    const create = renderToStaticMarkup(createElement(CompanySetupPanel, { setup: { kind: 'create' } }))
+    assert.match(create, /Company name/)
+    assert.match(create, /disabled=""[^>]*>Create company/)
+    assert.doesNotMatch(create, /Parent unit/)
+    const restore = renderToStaticMarkup(createElement(CompanySetupPanel, {
+      setup: { kind: 'restore', name: 'Acme Factory', unitId: 'secret-id' },
+    }))
+    assert.match(restore, /Acme Factory/)
+    assert.match(restore, /Restore company/)
+    assert.doesNotMatch(restore, /<input|Create company|secret-id/)
+    const conflict = renderToStaticMarkup(createElement(CompanySetupPanel, { setup: { kind: 'conflict' } }))
+    assert.match(conflict, /role="alert"/)
+    assert.doesNotMatch(conflict, /<form|<button/)
+  })
+})
+
+describe('create unit parent options', () => {
+  it('lists the company and active units sorted by name within each branch', () => {
+    const options = unitPathRows([
       unit('company', 'Company', null),
       unit('ops', 'Operations', 'company'),
       unit('zeta', 'Zeta Line', 'ops', { isActive: false }),
@@ -47,7 +64,7 @@ describe('createUnitParentOptions', () => {
       unit('section-a', 'Section A', 'ops'),
     ])
     assert.deepEqual(
-      options.map((row) => row.id),
+      options.map((row) => row.unit.id),
       ['company', 'ops', 'section-a', 'section-b'],
     )
   })

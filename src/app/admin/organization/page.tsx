@@ -2,6 +2,7 @@ import { Network } from 'lucide-react'
 import { requireAdmin } from '@/lib/auth'
 import { BackButton } from '@/components/admin/back-button'
 import { ApprovalChainsPanel } from '@/components/organization/ApprovalChainsPanel'
+import { CompanySetupPanel } from '@/components/organization/CompanySetupPanel'
 import { CreateUnitDialog } from '@/components/organization/CreateUnitDialog'
 import { OrganizationTabs } from '@/components/organization/OrganizationTabs'
 import { OrganizationWorkspace } from '@/components/organization/OrganizationWorkspace'
@@ -60,7 +61,9 @@ export default async function OrganizationPage({
           initialEditor={chainsEditor}
         />
       ) : null}
-      {panel === null ? (
+      {panel === null && snapshot.companySetup ? (
+        <CompanySetupPanel setup={snapshot.companySetup} />
+      ) : panel === null ? (
         <>
           <CreateUnitDialog units={snapshot.units} />
           <OrganizationWorkspace snapshot={snapshot} />

@@ -39,6 +39,7 @@ export function UnitTreeSelect({
   triggerTestId = 'assignment-unit-select',
   searchTestId = 'assignment-unit-search',
   placeholder,
+  disabled = false,
 }: {
   units: ReadonlyArray<OrganizationUnitNode>
   value: string | null
@@ -47,6 +48,7 @@ export function UnitTreeSelect({
   triggerTestId?: string
   searchTestId?: string
   placeholder?: string
+  disabled?: boolean
 }) {
   const t = useTranslations()
   const [open, setOpen] = useState(false)
@@ -57,12 +59,16 @@ export function UnitTreeSelect({
   const selected = rows.find((row) => row.unit.id === value) ?? null
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => {
+      setOpen(next)
+      if (!next) setSearch('')
+    }}>
       <PopoverTrigger asChild>
         <Button
           type="button"
           variant="outline"
           role="combobox"
+          disabled={disabled}
           aria-expanded={open}
           id={triggerId}
           data-testid={triggerTestId}
@@ -78,6 +84,7 @@ export function UnitTreeSelect({
         <Command shouldFilter={false}>
           <CommandInput
             data-testid={searchTestId}
+            aria-label={t('admin.searchUnits')}
             placeholder={t('admin.searchUnits')}
             value={search}
             onValueChange={setSearch}
@@ -108,7 +115,7 @@ export function UnitTreeSelect({
                     style={{ paddingLeft: `${unitDepthIndent(row.depth)}px` }}
                   >
                     <span className="truncate text-sm font-medium">{row.unit.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{row.path}</span>
+                    {row.depth > 0 ? <span className="truncate text-xs text-muted-foreground">{row.path}</span> : null}
                   </span>
                 </CommandItem>
               ))}

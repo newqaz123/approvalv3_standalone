@@ -61,7 +61,7 @@ before(async () => {
               window.__created = [...(window.__created || []), input]
               await new Promise((resolve) => setTimeout(resolve, input.name === 'Slow' ? 1000 : 150))
               if (input.name === 'Slow') throw new Error('Late failure')
-              if (input.name === 'Dup') throw new Error('Name must be unique among sibling units')
+              if (input.name === 'Dup') return { errorKey: 'admin.duplicateUnitName' }
               return { id: 'created' }
             }
           ` }))
@@ -220,7 +220,7 @@ describe('organization tree + Add unit (browser)', () => {
       const form = page.getByTestId('add-child-unit-form')
       await input.fill('Dup')
       await input.press('Enter')
-      await expect(page.getByTestId('add-child-unit-error')).toHaveText(createTranslator('en')('admin.createUnitFailed'))
+      await expect(page.getByTestId('add-child-unit-error')).toHaveText(createTranslator('en')('admin.duplicateUnitName'))
       await expect(page.getByTestId('add-child-unit-error')).toHaveAttribute('role', 'alert')
       await expect(input).toHaveValue('Dup')
       await expect(form).toBeVisible()

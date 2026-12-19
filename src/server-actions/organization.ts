@@ -28,6 +28,10 @@ export async function getOrganizationWorkspaceData() {
   return core.getOrganizationWorkspaceData()
 }
 
+export async function setupCompany(input: Parameters<typeof core.setupCompany>[0]) {
+  return core.setupCompany(input)
+}
+
 export async function renameOrganizationUnit(input: Parameters<typeof core.renameOrganizationUnit>[0]) {
   return core.renameOrganizationUnit(input)
 }
@@ -37,7 +41,14 @@ export async function renameTeam(input: Parameters<typeof core.renameTeam>[0]) {
 }
 
 export async function createOrganizationUnit(input: Parameters<typeof core.createOrganizationUnit>[0]) {
-  return core.createOrganizationUnit(input)
+  try {
+    return await core.createOrganizationUnit(input)
+  } catch (error) {
+    // Expected failures need a serializable result. Production Next.js
+    // strips messages from thrown server action errors.
+    if (!(error instanceof core.UnitCreationError)) throw error
+    return { errorKey: error.reason === 'duplicate' ? 'admin.duplicateUnitName' : 'admin.parentUnavailable' } as const
+  }
 }
 
 export async function updateUnitSettings(input: Parameters<typeof core.updateUnitSettings>[0]) {

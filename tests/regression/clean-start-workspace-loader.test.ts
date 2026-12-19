@@ -117,6 +117,7 @@ function makeDb(over: Partial<OrganizationWorkspaceDb> = {}): OrganizationWorksp
     loadUsers: async () => users,
     loadRouteVersions: async () => routes,
     loadCustomChainExceptions: async () => [],
+    loadCompanyRootId: async () => 'company',
     ...over,
   }
 }
@@ -132,6 +133,27 @@ function routeSource(
 }
 
 describe('clean-start organization workspace loader', () => {
+  it('offers company creation only on a blank chart and restores the configured company by ID', async () => {
+    const archived = { ...units[0], isActive: false }
+    const older = { ...archived, id: 'older', name: 'Former Company' }
+    async function setup(rows: OrganizationUnitNode[], linkedId: string | null) {
+      const snapshot = await getOrganizationWorkspaceData(makeDb({
+        loadUnits: async () => rows,
+        loadCompanyRootId: async () => linkedId,
+        loadAssignments: async () => [],
+        loadRouteVersions: async () => [],
+      }))
+      return snapshot.companySetup
+    }
+    assert.deepEqual(await setup([], null), { kind: 'create' })
+    const restore = { kind: 'restore', unitId: 'company', name: 'Company' }
+    assert.deepEqual(await setup([archived], null), restore)
+    assert.deepEqual(await setup([older, archived, units[1]], 'company'), restore)
+    assert.deepEqual(await setup([older, archived], null), { kind: 'conflict' })
+    assert.deepEqual(await setup([archived, units[1]], 'ops'), { kind: 'conflict' })
+    assert.equal(await setup([older, ...units], 'company'), undefined)
+  })
+
   it('classifies routeSources with the B2 nearest-published walk', async () => {
     const snapshot = await getOrganizationWorkspaceData(makeDb())
     const rootRequest = routeSource(snapshot, 'company', 'REQUEST')

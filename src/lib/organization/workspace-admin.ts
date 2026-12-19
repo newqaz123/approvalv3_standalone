@@ -5,6 +5,7 @@ import type { ApprovalRouteVersionDefinition } from '@/lib/approval-routes/defin
 import { verifyCleanStartReadiness } from '@/lib/clean-start-readiness'
 import type { ReadinessReport } from '@/lib/clean-start-readiness'
 import { OrganizationValidationError, validateOrganization } from '@/lib/organization/assignments'
+import { companySetupFor, type CompanySetup } from './company-setup'
 import { assessPositionRankChange } from '@/lib/organization/position-rank-guard'
 import type { RankChangeImpact } from '@/lib/organization/position-rank-guard'
 import type {
@@ -15,6 +16,7 @@ import type {
 } from '@/lib/organization/model'
 
 export type { RankChangeImpact }
+export { setupCompany } from './company-setup'
 
 const PHASES: readonly ApprovalPhase[] = ['REQUEST', 'SOLUTION', 'FINAL']
 
@@ -46,6 +48,7 @@ export interface WorkspaceUser {
 
 export interface OrganizationWorkspaceDb {
   loadUnits(): Promise<OrganizationUnitNode[]>
+  loadCompanyRootId(): Promise<string | null>
   loadPositions(): Promise<PositionNode[]>
   loadAssignments(): Promise<AssignmentNode[]>
   loadTeams(): Promise<TeamNode[]>
@@ -56,6 +59,7 @@ export interface OrganizationWorkspaceDb {
 
 export interface WorkspaceSnapshot {
   units: readonly OrganizationUnitNode[]
+  companySetup?: CompanySetup
   positions: readonly PositionNode[]
   assignments: readonly AssignmentNode[]
   teams: readonly TeamNode[]
@@ -78,6 +82,9 @@ export interface WorkspaceSnapshot {
 }
 
 type WorkspacePrisma = {
+  company_settings: {
+    findUnique: (args: object) => Promise<{ rootUnitId: string } | null>
+  }
   organization_units: {
     findMany: (args?: object) => Promise<Array<{
       id: string
@@ -186,7 +193,7 @@ function classifyRouteSources(
   positions: readonly PositionNode[],
   routes: readonly WorkspaceRouteVersion[],
 ): WorkspaceSnapshot['routeSources'] {
-  const root = units.find((unit) => unit.parentId === null) ?? null
+  const root = units.find((unit) => unit.parentId === null && unit.isActive) ?? null
   const positionsById = new Map(positions.map((position) => [position.id, position]))
   const defs = routes.map(asRouteDefinition)
   const rows: Array<WorkspaceSnapshot['routeSources'][number]> = []
@@ -247,7 +254,7 @@ function countPublishedRootRoutesByPhase(
   units: readonly OrganizationUnitNode[],
   routes: readonly WorkspaceRouteVersion[],
 ): Record<ApprovalPhase, number> {
-  const root = units.find((unit) => unit.parentId === null)
+  const root = units.find((unit) => unit.parentId === null && unit.isActive)
   const counts: Record<ApprovalPhase, number> = { REQUEST: 0, SOLUTION: 0, FINAL: 0 }
   if (!root) return counts
   for (const phase of PHASES) {
@@ -260,6 +267,12 @@ function countPublishedRootRoutesByPhase(
 
 function createPrismaOrganizationWorkspaceDb(prisma: WorkspacePrisma): OrganizationWorkspaceDb {
   return {
+    async loadCompanyRootId() {
+      const settings = await prisma.company_settings.findUnique({
+        where: { id: 'default' }, select: { rootUnitId: true },
+      })
+      return settings?.rootUnitId ?? null
+    },
     async loadUnits() {
       const rows = await prisma.organization_units.findMany()
       return rows.map((row) => ({
@@ -386,6 +399,9 @@ export async function getOrganizationWorkspaceData(
     .filter((user) => user.isActive && !assignedUserIds.has(user.id))
     .map((user) => ({ id: user.id, name: user.name, email: user.email }))
 
+  const companySetup = units.some((unit) => unit.isActive && unit.parentId === null)
+    ? undefined
+    : companySetupFor(units, await store.loadCompanyRootId())
   const routeSources = classifyRouteSources(units, positions, routes)
   const publishedRootCounts = countPublishedRootRoutesByPhase(units, routes)
   const readiness = await verifyCleanStartReadiness({
@@ -398,6 +414,7 @@ export async function getOrganizationWorkspaceData(
 
   return {
     units,
+    companySetup,
     positions,
     assignments,
     teams,
@@ -1137,11 +1154,13 @@ function requireExplicitReportsToCorrection(
   return provided
 }
 
-/**
- * Create an organization unit under an existing parent. The company root exists
- * from setup only; parentId is required. Duplicate active sibling names are
- * rejected. Validation+write run in a Serializable transaction.
- */
+export class UnitCreationError extends OrganizationValidationError {
+  constructor(readonly reason: 'duplicate' | 'parentUnavailable', message: string) {
+    super(message)
+  }
+}
+
+/** Only company setup may create a root. All working units need an active parent. */
 export async function createOrganizationUnit(
   input: { name: string; parentId: string },
   db?: OrganizationUnitMutationDb,
@@ -1154,7 +1173,7 @@ export async function createOrganizationUnit(
     const units = await writer.loadUnits()
     const parent = units.find((row) => row.id === parentId)
     if (parent === undefined || !parent.isActive) {
-      throw new OrganizationValidationError(`parent unit "${parentId}" was not found`)
+      throw new UnitCreationError('parentUnavailable', `parent unit "${parentId}" was not found`)
     }
     const duplicate = units.some((row) => (
       row.isActive
@@ -1162,7 +1181,7 @@ export async function createOrganizationUnit(
       && row.name === name
     ))
     if (duplicate) {
-      throw new OrganizationValidationError('Name must be unique among sibling units')
+      throw new UnitCreationError('duplicate', 'Name must be unique among sibling units')
     }
     const created = await writer.createUnit({ name, parentId })
     await writer.writeAudit({

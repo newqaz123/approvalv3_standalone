@@ -214,6 +214,9 @@ function makeMutationDb(over: {
 
 function asWorkspaceDb(mut: ReturnType<typeof makeMutationDb>): OrganizationWorkspaceDb {
   return {
+    async loadCompanyRootId() {
+      return 'company'
+    },
     async loadUnits() {
       return mut.loadUnits()
     },

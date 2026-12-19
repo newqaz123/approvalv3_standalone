@@ -1,13 +1,5 @@
 'use client'
 
-// Clean-start create-unit dialog (Plan C Task 10, supervisor ruling A): the
-// previously inert header "Create unit" action now opens a minimal dialog
-// asking for name + parent — no inferred type (the company root exists from
-// setup only; the leftover unit-type column is filled by the existing
-// createOrganizationUnit action and stays server-side until B15). Calls the
-// SAME server action the tree already uses; duplicate sibling names surface
-// as the adjacent error with the typed input retained.
-
 import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
@@ -19,21 +11,12 @@ import type { OrganizationUnitNode } from '@/lib/organization/model'
 import { createOrganizationUnit } from '@/server-actions/organization'
 import { useTranslations } from '@/lib/i18n/client'
 
-/** Every active unit is a legal parent; sorted by name for a stable list. */
-export function createUnitParentOptions(
-  units: readonly OrganizationUnitNode[],
-): Array<{ id: string; name: string }> {
-  return units
-    .filter((unit) => unit.isActive)
-    .map((unit) => ({ id: unit.id, name: unit.name }))
-    .sort((left, right) => left.name.localeCompare(right.name))
-}
-
 /** Presentational form body so pending/error states stay SSR-testable. */
 export function CreateUnitDialogView({
   units,
   name,
   parentId,
+  firstUnit = false,
   error,
   saving,
   onNameChange,
@@ -44,6 +27,7 @@ export function CreateUnitDialogView({
   units: readonly OrganizationUnitNode[]
   name: string
   parentId: string
+  firstUnit?: boolean
   error: string | null
   saving: boolean
   onNameChange?: (name: string) => void
@@ -54,28 +38,40 @@ export function CreateUnitDialogView({
   const t = useTranslations()
   const ready = name.trim().length > 0 && parentId.length > 0
   return (
-    <div data-testid="create-unit-dialog" className="space-y-4">
+    <form
+      data-testid="create-unit-dialog"
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (ready && !saving) onSave?.()
+      }}
+    >
       <div className="space-y-2">
         <Label htmlFor="create-unit-name-input">{t('admin.unitName')}</Label>
         <Input
           id="create-unit-name-input"
           data-testid="create-unit-name-input"
           value={name}
+          autoComplete="off"
+          disabled={saving}
           onChange={(event) => onNameChange?.(event.target.value)}
         />
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="create-unit-parent-select">{t('admin.parentUnit')}</Label>
-        <UnitTreeSelect
-          units={units}
-          value={parentId || null}
-          onChange={(unitId) => onParentChange?.(unitId)}
-          triggerId="create-unit-parent-select"
-          triggerTestId="create-unit-parent-select"
-          searchTestId="create-unit-parent-search"
-          placeholder={t('admin.selectParentUnit')}
-        />
-      </div>
+      {!firstUnit ? (
+        <div className="space-y-2">
+          <Label htmlFor="create-unit-parent-select">{t('admin.parentUnit')}</Label>
+          <UnitTreeSelect
+            units={units}
+            value={parentId || null}
+            onChange={(unitId) => onParentChange?.(unitId)}
+            disabled={saving}
+            triggerId="create-unit-parent-select"
+            triggerTestId="create-unit-parent-select"
+            searchTestId="create-unit-parent-search"
+            placeholder={t('admin.selectParentUnit')}
+          />
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" data-testid="create-unit-error" className="text-sm text-destructive">
           {error}
@@ -83,12 +79,11 @@ export function CreateUnitDialogView({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
-          type="button"
+          type="submit"
           data-testid="create-unit-save"
           disabled={saving || !ready}
-          onClick={onSave}
         >
-          {t('admin.createUnit')}
+          {saving ? t('common.saving') : t('admin.createUnit')}
         </Button>
         <Button
           type="button"
@@ -100,7 +95,7 @@ export function CreateUnitDialogView({
           {t('common.cancel')}
         </Button>
       </div>
-    </div>
+    </form>
   )
 }
 
@@ -109,13 +104,18 @@ export function CreateUnitDialog({ units }: { units: readonly OrganizationUnitNo
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const [parentId, setParentId] = useState('')
+  const [selectedParentId, setSelectedParentId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const company = units.find((unit) => unit.parentId === null && unit.isActive)
+  if (!company) return <></>
+  const firstUnit = !units.some((unit) => unit.isActive && unit.parentId === company.id)
+  const parentId = firstUnit ? company.id : selectedParentId
+  const title = firstUnit ? t('admin.createFirstUnit') : t('admin.createUnit')
 
   function reset() {
     setName('')
-    setParentId('')
+    setSelectedParentId('')
     setError(null)
     setSaving(false)
   }
@@ -124,14 +124,18 @@ export function CreateUnitDialog({ units }: { units: readonly OrganizationUnitNo
     setError(null)
     setSaving(true)
     try {
-      await createOrganizationUnit({
+      const result = await createOrganizationUnit({
         name,
         parentId,
       })
+      if ('errorKey' in result) {
+        setError(t(result.errorKey))
+        return
+      }
       setOpen(false)
       reset()
       router.refresh()
-    } catch (err) {
+    } catch {
       // Failure keeps the typed name/parent so the user can correct them.
       setError(t('admin.createUnitFailed'))
     } finally {
@@ -143,28 +147,36 @@ export function CreateUnitDialog({ units }: { units: readonly OrganizationUnitNo
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (saving) return
         setOpen(next)
         if (!next) reset()
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" data-testid="create-unit-open">{t('admin.createUnit')}</Button>
+        <Button type="button" data-testid="create-unit-open">{title}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('admin.createUnit')}</DialogTitle>
-          <DialogDescription>
-            {t('admin.createUnitHelp')}
+          <DialogTitle className="px-4 sm:pl-0">{title}</DialogTitle>
+          <DialogDescription className="break-words">
+            {firstUnit ? t('admin.createFirstUnitHelp', { company: company.name }) : t('admin.createUnitHelp')}
           </DialogDescription>
         </DialogHeader>
         <CreateUnitDialogView
           units={units}
           name={name}
           parentId={parentId}
+          firstUnit={firstUnit}
           error={error}
           saving={saving}
-          onNameChange={setName}
-          onParentChange={setParentId}
+          onNameChange={(value) => {
+            setName(value)
+            setError(null)
+          }}
+          onParentChange={(value) => {
+            setSelectedParentId(value)
+            setError(null)
+          }}
           onSave={() => {
             void handleSave()
           }}
