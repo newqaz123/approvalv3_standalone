@@ -43,7 +43,7 @@ docker compose -f docker-compose.dev.yml up -d
 
 ### Production deployment
 
-For a **first Ubuntu VPS install**, run `npm run manage` from the trusted checkout on `main` as an authorized root administrator and choose **1**. Enter the public HTTPS origin. The installer generates PostgreSQL and application secrets, deploys the services and prompts for the initial admin account. SMTP is optional. Option `1` can also finish a previous installation with zero users. See the [first installation guide](DEPLOY.md#first-installation-only).
+For a **first Ubuntu VPS install**, run `npm run manage` from the trusted checkout on `main` as an authorized root administrator and choose **1**. Enter your public domain or HTTPS URL. The installer adds `https://` if omitted, generates PostgreSQL and application secrets, deploys the services and prompts for the initial admin account. SMTP is optional. Option `1` can also finish a previous installation with zero users. See the [first installation guide](DEPLOY.md#first-installation-only).
 
 For updates and offline deployments, run the coordinator from a trusted checkout or extracted package as an authorized administrator with effective UID 0 and a trusted administrator `PATH`:
 

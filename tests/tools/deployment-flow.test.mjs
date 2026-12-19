@@ -1302,14 +1302,29 @@ test('first install creates a private environment and sets up the admin only aft
   await rm(envFile)
   const env = { PATH: `${fixture.bin}:${process.env.PATH}`, COMMAND_LOG: fixture.log, APP_CONTAINER_MISSING: '1' }
   const install = (input) => runDeployment(join(project, 'scripts/deploy.sh'), ['--first-install'], env, project, { input })
-  const cancelled = install('\n')
+  const cancelled = install([
+    'eng', 'http://wrong.test', 'https://example.test/path', 'example.test?debug',
+    'example.test#section', 'https://user:private-value@example.test', 'approval.example.com',
+    'example.test:65536', 'broken..test', '', '',
+  ].join('\n'))
   assert.equal(cancelled.status, 0, cancelled.stderr)
+  assert.match(cancelled.stdout, /Enter the full domain/)
+  assert.match(cancelled.stdout, /Only HTTPS is supported/)
+  assert.equal(cancelled.stdout.match(/Remove the path, query or fragment/g)?.length, 3)
+  assert.match(cancelled.stdout, /Remove the username and password/)
+  assert.doesNotMatch(cancelled.stdout + cancelled.stderr, /private-value/)
+  assert.match(cancelled.stdout, /Replace the example domain/)
+  assert.equal(cancelled.stdout.match(/Check the domain and port/g)?.length, 2)
   assert.equal(existsSync(envFile), false)
-  const result = install('http://wrong.test\nhttps://example.test/path\nhttps://my-app.test/\n')
+  const result = install('  Eng.My-App.test  \n')
   assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /approval\.example\.com.*add https:\/\/ automatically/)
+  assert.match(result.stdout, /Using https:\/\/eng\.my-app\.test\n/)
   const settings = parseEnvText(await read(envFile))
   assert.equal((await stat(envFile)).mode & 0o777, 0o600)
-  assert.equal(settings.AUTH_URL, 'https://my-app.test')
+  for (const key of ['AUTH_URL', 'NEXTAUTH_URL', 'NEXT_PUBLIC_APP_URL']) {
+    assert.equal(settings[key], 'https://eng.my-app.test')
+  }
   assert.equal(settings.SMTP_HOST, '')
   assert.equal(new URL(settings.DATABASE_URL).password, settings.POSTGRES_PASSWORD)
   const secrets = [settings.POSTGRES_PASSWORD, settings.NEXTAUTH_SECRET, settings.CRON_SECRET]
@@ -1324,9 +1339,9 @@ test('first install creates a private environment and sets up the admin only aft
 
   const copiedTemplate = '# From an earlier manager\n' + await read(join(project, '.env.example'))
   await writeFile(envFile, copiedTemplate)
-  const retry = install('https://retry.test\n')
+  const retry = install('https://retry.test:8443/\n')
   assert.equal(retry.status, 0, retry.stderr)
-  assert.equal(parseEnvText(await read(envFile)).AUTH_URL, 'https://retry.test')
+  assert.equal(parseEnvText(await read(envFile)).AUTH_URL, 'https://retry.test:8443')
   const backup = (await readdir(project)).find((name) => name.startsWith('.env.production.backup.'))
   assert.equal(await read(join(project, backup)), copiedTemplate)
 })

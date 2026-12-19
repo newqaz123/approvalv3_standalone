@@ -135,7 +135,7 @@ Offline mode requires the legacy artifacts and their manifest entries, then veri
 
 Use the [Ubuntu prerequisites](#online-ubuntu-vps-update) above. On a new checkout you can start without an environment file. In an interactive SSH terminal, run `npm run manage` and select **1. First-time install / finish admin setup**. The direct command is `bash scripts/deploy.sh --first-install`.
 
-1. Enter the public HTTPS origin. The wizard fills all three URL settings and generates independent authentication, cron and PostgreSQL secrets in a private `.env.production` file. A customized file is validated and reused. SMTP can be configured later in **Admin → Email notifications**.
+1. Enter your public domain or HTTPS URL. For example, `app.example.org` and `https://app.example.org` both produce `https://app.example.org`. You can include a port. Omit paths, query strings, fragments and credentials. Press Enter on a blank line to cancel. The wizard displays the HTTPS origin, fills all three URL settings and generates independent authentication, cron and PostgreSQL secrets in a private `.env.production` file. A customized file is validated and reused. SMTP can be configured later in **Admin → Email notifications**.
 2. Wait for the build, migrations and database health check. Enter the first administrator's name and email, then type the password twice. Use at least 8 characters, up to 72 UTF-8 bytes. The password stays out of the environment file and command line.
 3. Sign in at `/sign-in` with the email and password you entered. Change the initial password at first sign-in.
 
