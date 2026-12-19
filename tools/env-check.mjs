@@ -25,7 +25,6 @@ try {
     ...report.originIssues,
     ...report.runtimeIssues,
   ]
-  for (const warning of report.runtimeWarnings) console.warn(`Warning: ${warning}`)
   if (issues.length > 0) {
     for (const issue of issues) console.error(`Environment error: ${issue}`)
     process.exitCode = 1

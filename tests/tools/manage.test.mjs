@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 
@@ -109,6 +109,27 @@ test("envDoctor does not overwrite an existing backup path collision", async () 
 
 	assert.equal(existingBackup, "existing-backup\n");
 	assert.equal(nextBackup, originalProduction);
+});
+
+test("option 1 starts an interactive first install instead of just checking the env", async (t) => {
+	const { main } = await import("../../tools/manage.mjs");
+	const root = await mkdtemp(path.join(os.tmpdir(), "approval-manager-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const deploy = path.join(root, "deploy.sh");
+	await writeFile(deploy, 'echo "$@" >> arguments\n');
+	const choices = ["1", "8"];
+	const events = [];
+	await main({
+		paths: { root, scripts: { deploy } },
+		ask: {
+			ask: async () => choices.shift(),
+			pause: () => events.push("pause"),
+			resume: () => events.push("resume"),
+		},
+		log: () => {},
+	});
+	assert.deepEqual(events, ["pause", "resume"]);
+	assert.equal(await readFile(path.join(root, "arguments"), "utf8"), "--first-install\n");
 });
 
 test("updateExistingInstall delegates the complete update to deploy.sh once", async () => {

@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { appendFile, chmod, mkdtemp, readFile, writeFile, mkdir, copyFile, readdir, readlink, rm, symlink } from 'node:fs/promises'
+import { appendFile, chmod, mkdtemp, readFile, writeFile, mkdir, copyFile, readdir, readlink, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { parseEnvText } from '../../tools/lib/env.mjs'
 
 const root = resolve('.')
 const read = (path) => readFile(path, 'utf8')
@@ -19,6 +20,7 @@ test('production seed is first-install only', async () => {
   const compose = await read('docker-compose.prod.yml')
   const seedBlock = compose.slice(compose.indexOf('  seed:'), compose.indexOf('  app:'))
   assert.match(seedBlock, /profiles:\s*\n\s*- first-install/)
+  assert.match(seedBlock, /prisma\/seed\.ts --setup-admin/)
 })
 
 test('offline package keeps the canonical backup script at scripts/backup.sh', async () => {
@@ -1286,6 +1288,69 @@ test('online dirty-tree abort happens before rollback tags, state, or backup mut
   assert.match(`${result.stdout}\n${result.stderr}`, /working tree is dirty|deployment aborted/i)
   const log = await readFile(fixture.log, 'utf8')
   assert.doesNotMatch(log, /docker image tag|backup|select id|Mounts/)
+})
+
+test('first install creates a private environment and sets up the admin only after health', async (t) => {
+  const fixture = await fakeBin()
+  t.after(() => rm(fixture.dir, { recursive: true, force: true }))
+  const project = join(fixture.dir, 'fresh')
+  await installDeployRoot(project)
+  for (const file of ['.env.example', 'tools/setup-env.mjs', 'tools/manage.mjs', 'tools/lib/project.mjs', 'tools/lib/command.mjs']) {
+    await copyFile(join(root, file), join(project, file))
+  }
+  const envFile = join(project, '.env.production')
+  await rm(envFile)
+  const env = { PATH: `${fixture.bin}:${process.env.PATH}`, COMMAND_LOG: fixture.log, APP_CONTAINER_MISSING: '1' }
+  const install = (input) => runDeployment(join(project, 'scripts/deploy.sh'), ['--first-install'], env, project, { input })
+  const cancelled = install('\n')
+  assert.equal(cancelled.status, 0, cancelled.stderr)
+  assert.equal(existsSync(envFile), false)
+  const result = install('http://wrong.test\nhttps://example.test/path\nhttps://my-app.test/\n')
+  assert.equal(result.status, 0, result.stderr)
+  const settings = parseEnvText(await read(envFile))
+  assert.equal((await stat(envFile)).mode & 0o777, 0o600)
+  assert.equal(settings.AUTH_URL, 'https://my-app.test')
+  assert.equal(settings.SMTP_HOST, '')
+  assert.equal(new URL(settings.DATABASE_URL).password, settings.POSTGRES_PASSWORD)
+  const secrets = [settings.POSTGRES_PASSWORD, settings.NEXTAUTH_SECRET, settings.CRON_SECRET]
+  assert.equal(new Set(secrets).size, 3)
+  const log = await read(fixture.log)
+  for (const secret of secrets) {
+    assert.match(secret, /^[a-f0-9]{64}$/)
+    assert.equal((result.stdout + result.stderr + log).includes(secret), false)
+  }
+  assertLogSequence(log, ['up -d db migrate app', 'curl -fsS', '--profile first-install run --rm --no-deps seed'])
+  assert.doesNotMatch(log, /pg_dump|backup\n/)
+
+  const copiedTemplate = '# From an earlier manager\n' + await read(join(project, '.env.example'))
+  await writeFile(envFile, copiedTemplate)
+  const retry = install('https://retry.test\n')
+  assert.equal(retry.status, 0, retry.stderr)
+  assert.equal(parseEnvText(await read(envFile)).AUTH_URL, 'https://retry.test')
+  const backup = (await readdir(project)).find((name) => name.startsWith('.env.production.backup.'))
+  assert.equal(await read(join(project, backup)), copiedTemplate)
+})
+
+test('first install can finish an unseeded VPS and refuses an existing user database', async (t) => {
+  const fixture = await fakeBin()
+  t.after(() => rm(fixture.dir, { recursive: true, force: true }))
+  const project = join(fixture.dir, 'existing')
+  await installDeployRoot(project)
+  const envFile = join(project, '.env.production')
+  const original = (await read(envFile)).replaceAll('deploypassword123456', 'existing')
+  await writeFile(envFile, original)
+  const install = (users) => runDeployment(join(project, 'scripts/deploy.sh'), ['--first-install'], {
+    PATH: `${fixture.bin}:${process.env.PATH}`, COMMAND_LOG: fixture.log, USERS_COUNT: users,
+  }, project)
+  const blocked = install('1')
+  assert.notEqual(blocked.status, 0)
+  assert.match(blocked.stderr, /option 2/)
+  assert.doesNotMatch(await read(fixture.log), /seed|docker build|backup\n/)
+  const result = install('0')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(await read(envFile), original)
+  assert.doesNotMatch(result.stderr, /16 characters|SMTP/)
+  assertLogSequence(await read(fixture.log), ['backup\n', 'docker build', 'curl -fsS', '--profile first-install run --rm --no-deps seed'])
 })
 
 test('main online update path proves rollback and backup precede build and preservation follows health', async () => {

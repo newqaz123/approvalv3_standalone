@@ -6,7 +6,7 @@ This runbook is included in both the Git repository and offline deployment packa
 bash scripts/deploy.sh
 ```
 
-Choose **Ubuntu VPS / GitHub update** or **Offline intranet package** when prompted. If you are converting an existing departments database to the organization model, follow the [legacy upgrade runbook](docs/upgrade-runbook.md) before running the coordinator.
+For a [first installation](#first-installation-only) on Ubuntu, use option `1` in `npm run manage`. For updates, choose **Ubuntu VPS / GitHub update** or **Offline intranet package** when prompted. If you are converting an existing departments database to the organization model, follow the [legacy upgrade runbook](docs/upgrade-runbook.md) before running the coordinator.
 
 ## Safety rules
 
@@ -36,7 +36,7 @@ Do not add `seed` to a routine update.
 
 ## Configure `.env.production`
 
-Preserve an existing `.env.production`. When configuring a new deployment, use the matching template.
+Preserve an existing `.env.production`. The Ubuntu first-install wizard creates the file automatically. For manual configuration use the matching template.
 
 For a repository checkout:
 
@@ -70,7 +70,7 @@ The deploy script runs the production environment gate before it mutates images 
 Requirements:
 
 - Run as an authorized administrator (effective UID 0) from the trusted application checkout on branch `main`.
-- Docker and Docker Compose v2 are installed.
+- Docker and Docker Compose v2 or newer are installed. Check `docker buildx version` before building. If Docker reports a deprecated legacy builder, install the Buildx plugin from the same package source as Docker and enable BuildKit.
 - Node.js 20 or newer is installed for the production environment gate.
 - `curl` is installed for the HTTP health check.
 - The root deployment session can read and update the checkout and authenticate to `origin`.
@@ -131,10 +131,22 @@ Offline mode requires the legacy artifacts and their manifest entries, then veri
 
 ## First installation only
 
-The production seed service is disabled during normal deployment. After the first deployment is healthy, and only when you have confirmed this is a new empty installation, run:
+### Ubuntu VPS
+
+Use the [Ubuntu prerequisites](#online-ubuntu-vps-update) above. On a new checkout you can start without an environment file. In an interactive SSH terminal, run `npm run manage` and select **1. First-time install / finish admin setup**. The direct command is `bash scripts/deploy.sh --first-install`.
+
+1. Enter the public HTTPS origin. The wizard fills all three URL settings and generates independent authentication, cron and PostgreSQL secrets in a private `.env.production` file. A customized file is validated and reused. SMTP can be configured later in **Admin → Email notifications**.
+2. Wait for the build, migrations and database health check. Enter the first administrator's name and email, then type the password twice. Use at least 8 characters, up to 72 UTF-8 bytes. The password stays out of the environment file and command line.
+3. Sign in at `/sign-in` with the email and password you entered. Change the initial password at first sign-in.
+
+If an earlier install completed through option `2` or stopped at the admin prompt, keep the existing configuration and volumes. From the checkout on `main`, run `git pull --ff-only origin main`, then choose option `1` again. With zero users, it backs up the installation, updates the images and finishes admin setup. With existing users it stops before making changes.
+
+### Offline or manually deployed installation
+
+Once the deployment is healthy and you have confirmed this is a new installation with zero users, run the interactive seed service from the matching package or checkout:
 
 ```bash
-docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm seed
+docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm --no-deps seed
 ```
 
 Do not repeat this during updates.

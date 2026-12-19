@@ -18,7 +18,7 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-app_db}"]
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -55,7 +55,7 @@ services:
       - first-install
     image: approval-migrate:latest
     container_name: approval-seed
-    command: npx tsx prisma/seed.ts
+    command: npx tsx prisma/seed.ts --setup-admin
     env_file:
       - .env.production
     depends_on:

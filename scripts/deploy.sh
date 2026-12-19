@@ -33,7 +33,7 @@ select_mode() {
 		esac
 	done
 }
-usage() { printf 'Usage: %s [--online|--offline <package-dir>]\n' "$0"; }
+usage() { printf 'Usage: %s [--first-install|--online|--offline <package-dir>]\n' "$0"; }
 
 require_deploy_root() {
 	local uid
@@ -51,22 +51,14 @@ require_host_command() {
 }
 
 has_running_app() { docker inspect approval-app >/dev/null 2>&1; }
-has_required_volumes() {
-	local volumes
-	volumes="$(docker volume ls --format '{{.Name}}' 2>/dev/null || true)"
-	printf '%s\n' "$volumes" | grep -Eq '(^|_)db_data$|(^|_)uploads_data$'
-}
 classify_existing_state() {
-	if has_running_app; then return 0; fi
-	if has_required_volumes; then
-		fail 'Application is missing but deployment data volumes exist; refusing to treat this as first install'
-		return 1
+	local volumes
+	if has_running_app; then
+		DEPLOY_MODE=update
+		return 0
 	fi
-	DEPLOY_MODE=install
-}
-prepare_existing_state() {
-	if has_running_app; then return 0; fi
-	if has_required_volumes; then
+	volumes="$(docker volume ls --format '{{.Name}}')"
+	if printf '%s\n' "$volumes" | grep -Eq '(^|_)db_data$|(^|_)uploads_data$'; then
 		fail 'Application is missing but deployment data volumes exist; refusing to treat this as first install'
 		return 1
 	fi
@@ -165,8 +157,9 @@ load_offline_images() {
 }
 
 main() {
-	local mode package_dir
+	local mode package_dir DEPLOY_MODE first_install=false
 	case "${1:-}" in
+	--first-install) mode=online; first_install=true ;;
 	--online) mode=online ;;
 	--offline)
 		mode=offline
@@ -203,8 +196,28 @@ main() {
 	require_host_command node
 	require_host_command curl
 	detect_compose >/dev/null
+	if [ "$first_install" = true ]; then
+		STAGE=first-install
+		classify_existing_state
+		if [ "$DEPLOY_MODE" = install ]; then
+			node "$DEPLOY_ROOT/tools/setup-env.mjs" || {
+				if [ "$?" = 2 ]; then
+					printf 'Installation cancelled.\n'
+					return 0
+				fi
+				return 1
+			}
+		fi
+	fi
 	STAGE=validation
 	run_env_gate
+	if [ "$first_install" = true ] && [ "$DEPLOY_MODE" = update ]; then
+		if [ "$(query_count approval-db 'select count(*) from users;')" != 0 ]; then
+			fail 'First-time setup requires an empty users table. Use option 2 for updates.'
+			return 1
+		fi
+		printf 'No users found. Backing up and updating before initial admin setup.\n'
+	fi
 	if [ "$mode" = offline ]; then
 		STAGE=package-validation
 		validate_offline_package || {
@@ -216,11 +229,16 @@ main() {
 		online_git_preflight
 	fi
 	STAGE=classification
-	classify_existing_state
+	if [ "$first_install" = false ]; then classify_existing_state; fi
 	STAGE=rollback
 	tag_rollback_images
 	STAGE=state
-	prepare_existing_state
+	local initial_mode="$DEPLOY_MODE"
+	classify_existing_state
+	if [ "$initial_mode" != "$DEPLOY_MODE" ]; then
+		fail 'Deployment state changed during preflight. Check running containers and retry.'
+		return 1
+	fi
 	if [ "${DEPLOY_MODE:-update}" != install ]; then
 		capture_deployment_state "$DEPLOY_STATE_FILE"
 		audit_attachment_integrity "$DEPLOY_ROOT/backups/pre-missing-attachments.txt"
@@ -243,9 +261,15 @@ main() {
 		audit_attachment_integrity "$DEPLOY_ROOT/backups/post-missing-attachments.txt"
 		verify_new_attachment_integrity "$DEPLOY_ROOT/backups/pre-missing-attachments.txt" "$DEPLOY_ROOT/backups/post-missing-attachments.txt"
 		USERS_AFTER_DEPLOY="$(state_value POST_USERS "$DEPLOY_STATE_FILE" || true)"
-		if [ "${USERS_AFTER_DEPLOY:-unknown}" = 0 ]; then
-			printf 'WARNING: Database has 0 users after deploy\n' >&2
+		if [ "${USERS_AFTER_DEPLOY:-unknown}" = 0 ] && [ "$first_install" = false ]; then
+			printf 'WARNING: Database has 0 users after deploy. See First installation in DEPLOY.md.\n' >&2
 		fi
+	fi
+	if [ "$first_install" = true ]; then
+		STAGE=admin-setup
+		compose_prod --profile first-install run --rm --no-deps seed
+	elif [ "$DEPLOY_MODE" = install ]; then
+		printf 'To create the first administrator, follow First installation in DEPLOY.md.\n'
 	fi
 	STAGE=report
 	printf 'Deployment succeeded (%s).\n' "$mode"

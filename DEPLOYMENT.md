@@ -8,9 +8,8 @@ If the existing database still uses departments, follow the [legacy upgrade runb
 
 1. Install Docker with Compose v2, Git, Node.js 20 or newer, and `curl`.
 2. Use a trusted checkout on `main` that the root deployment session can update from `origin`.
-3. Keep the existing `.env.production`, or create one from `.env.example` for a new deployment.
-4. Set strong secrets, PostgreSQL credentials, `UPLOAD_DIR=/app/uploads`, and one shared HTTPS origin for `AUTH_URL`, `NEXTAUTH_URL`, and `NEXT_PUBLIC_APP_URL`.
-5. Run:
+3. For a new installation, run `npm run manage` and select option `1`. It configures the public HTTPS origin, generates secrets and prompts for your initial admin account. See [first installation](DEPLOY.md#first-installation-only).
+4. For an update, keep the existing `.env.production` and run:
 
 ```bash
 bash scripts/deploy.sh
@@ -42,10 +41,10 @@ Production deployment contract:
 docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml up -d db migrate app
 ```
 
-Routine updates never run seed. On a confirmed new empty installation only:
+For a manual first install with zero users, create the initial admin interactively. The Ubuntu first-install wizard already includes this step.
 
 ```bash
-docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm seed
+docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm --no-deps seed
 ```
 
 ## Persistence and rollback

@@ -32,10 +32,10 @@ Production deployment starts only the database, one-shot migration, and applicat
 docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml up -d db migrate app
 ```
 
-Routine updates do not run seed. Seed is available only through the `first-install` profile:
+For a new Ubuntu VPS, choose option `1` in `npm run manage` to configure the environment, deploy and set up the initial administrator. See [first installation](../DEPLOY.md#first-installation-only). For manual or offline installations with zero users, run the interactive `first-install` profile once after the health check:
 
 ```bash
-docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm seed
+docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm --no-deps seed
 ```
 
 Use that command only after confirming a new empty installation.

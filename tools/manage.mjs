@@ -49,7 +49,7 @@ export async function writeEnvBackupAtomically({
 		const backupPath = buildEnvBackupPath(envProductionPath, stamp, suffix);
 
 		try {
-			const handle = await open(backupPath, "wx");
+			const handle = await open(backupPath, "wx", 0o600);
 			try {
 				await handle.writeFile(sourceBytes);
 			} finally {
@@ -158,10 +158,6 @@ export function logEnvironmentReport(report, log = console.log) {
 		}
 	}
 
-	if (report.missingOptional.length > 0) {
-		log(`Optional missing: ${report.missingOptional.join(", ")}`);
-	}
-
 	if (report.unknownKeys.length > 0) {
 		log(`Unknown keys: ${report.unknownKeys.join(", ")}`);
 	}
@@ -174,11 +170,6 @@ export function logEnvironmentReport(report, log = console.log) {
 	if (report.runtimeIssues?.length > 0) {
 		log("Runtime issues:");
 		for (const issue of report.runtimeIssues) log(`  - ${issue}`);
-	}
-
-	if (report.runtimeWarnings?.length > 0) {
-		log("Runtime warnings:");
-		for (const warning of report.runtimeWarnings) log(`  - ${warning}`);
 	}
 }
 
@@ -238,16 +229,9 @@ export async function envDoctor({
 
 	logEnvironmentReport(report, log);
 
-	if (
-		report.missingRequired.length === 0 &&
-		report.missingOptional.length === 0
-	) {
-		if (report.originIssues.length === 0) {
-			log("Environment file has all template keys.");
-		} else {
-			log(
-				"Environment file has all template keys but auth origin issues. Fix the issues above before deploying.",
-			);
+	if (report.missingRequired.length === 0) {
+		if (!report.originIssues.length && !report.runtimeIssues.length) {
+			log("All required settings are valid. SMTP is optional.");
 		}
 		return;
 	}
@@ -361,7 +345,7 @@ export async function restoreBackup({
 
 export async function showMenu(log = console.log, ask = async () => "") {
 	log("\nApproval App Manager");
-	log("1. First-time install");
+	log("1. First-time install / finish admin setup (Ubuntu VPS)");
 	log("2. Update existing installation");
 	log("3. Backup data");
 	log("4. Restore from backup");
@@ -390,7 +374,9 @@ export async function main({
 			const choice = await showMenu(log, askQuestion);
 
 			if (choice === "1") {
-				await envDoctor({ paths, ask: askQuestion, log });
+				await withPausedPrompt(io, () =>
+					runScript(paths.scripts.deploy, ["--first-install"], { paths, log }),
+				);
 			} else if (choice === "2") {
 				await updateExistingInstall({ paths, ask: askQuestion, log, io });
 			} else if (choice === "3") {

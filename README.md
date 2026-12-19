@@ -41,7 +41,9 @@ docker compose -f docker-compose.dev.yml up -d
 
 ### Production deployment
 
-Production has one deployment coordinator for both online Ubuntu VPS and offline intranet updates. Run it from a trusted checkout or extracted package as an authorized administrator with effective UID 0 and a trusted administrator `PATH`:
+For a **first Ubuntu VPS install**, run `npm run manage` from the trusted checkout on `main` as an authorized root administrator and choose **1**. Enter the public HTTPS origin. The installer generates PostgreSQL and application secrets, deploys the services and prompts for the initial admin account. SMTP is optional. Option `1` can also finish a previous installation with zero users. See the [first installation guide](DEPLOY.md#first-installation-only).
+
+For updates and offline deployments, run the coordinator from a trusted checkout or extracted package as an authorized administrator with effective UID 0 and a trusted administrator `PATH`:
 
 ```bash
 bash scripts/deploy.sh
@@ -55,10 +57,10 @@ The production Compose contract is always explicit:
 docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml up -d db migrate app
 ```
 
-Routine deployment never runs the seed service. On a confirmed first installation only, seed is separately profile-gated:
+Option `1` runs the interactive seed automatically. For a manual or offline first install with zero users, run it once after the health check:
 
 ```bash
-docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm seed
+docker compose -p approval-app --env-file .env.production -f docker-compose.prod.yml --profile first-install run --rm --no-deps seed
 ```
 
 ## Interactive Deployment Manager

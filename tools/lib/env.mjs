@@ -121,7 +121,6 @@ const SECRET_PLACEHOLDERS = new Set([
 
 export function createRuntimeReport(current) {
 	const issues = postgresIdentityIssues(current);
-	const warnings = [];
 
 	if (current.UPLOAD_DIR !== "/app/uploads") {
 		issues.push("UPLOAD_DIR must equal /app/uploads for Docker production");
@@ -165,13 +164,7 @@ export function createRuntimeReport(current) {
 		}
 	}
 
-	if ((current.POSTGRES_PASSWORD ?? "").length < 16) {
-		warnings.push(
-			"POSTGRES_PASSWORD is shorter than 16 characters; rotate it with a coordinated database credential change",
-		);
-	}
-
-	return { issues, warnings };
+	return { issues };
 }
 
 export function createEnvReport({ current, template }) {
@@ -193,7 +186,6 @@ export function createEnvReport({ current, template }) {
 		presentRequired: REQUIRED_PRODUCTION_KEYS.filter((key) => current[key]),
 		originIssues: createOriginReport(current).issues,
 		runtimeIssues: runtime.issues,
-		runtimeWarnings: runtime.warnings,
 	};
 }
 
