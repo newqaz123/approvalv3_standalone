@@ -423,7 +423,7 @@ export function InlineImageNodeView({
         cropCommands: options.cropCommands,
       })
     }
-  ), [])
+  ), [coordinator, options.cropCommands])
 
   // The floating toolbar must stay inside its clipping scroll container; when
   // the frame starts too close to the scrollport top it flips below the frame.

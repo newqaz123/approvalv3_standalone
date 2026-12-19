@@ -3,6 +3,8 @@ import { getRequestLocale } from '@/lib/i18n/server'
 import { BudgetMonitorPage } from '@/components/budget/budget-monitor-page'
 import { getBudgetMonitorData } from '@/server-actions/budget-control'
 
+export const dynamic = 'force-dynamic'
+
 export default async function BudgetMonitorRoute() {
   const initialData = await getBudgetMonitorData().catch((error) => {
     console.error('Failed to load budget:', error)

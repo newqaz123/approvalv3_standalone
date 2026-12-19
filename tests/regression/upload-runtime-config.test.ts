@@ -51,13 +51,12 @@ it('archives and restores the private uploads path', () => {
 // stays above the 10 MB application policy (Task 1) so legitimate uploads are
 // never clipped by the transport before the app's own validation runs.
 
-it('pins next to an exact 15.5.23 in package.json', () => {
+it('pins Next.js and matching SWC binaries to the same patch release', () => {
   const pkg = JSON.parse(read('package.json'))
-  assert.equal(
-    pkg.dependencies.next,
-    '15.5.23',
-    'package.json must pin next to exactly 15.5.23 (no caret) so @next/swc matches',
-  )
+  const lock = JSON.parse(read('package-lock.json'))
+  assert.equal(pkg.dependencies.next, '15.5.31')
+  assert.equal(lock.packages['node_modules/next'].version, pkg.dependencies.next)
+  assert.equal(lock.packages['node_modules/@next/swc-linux-x64-musl'].version, pkg.dependencies.next)
 })
 
 it('uses the MJS runtime config with the 15mb Server Action body limit', () => {

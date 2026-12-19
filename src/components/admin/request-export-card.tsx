@@ -47,28 +47,32 @@ export function RequestExportCard() {
 
   // Fetch requests when search query changes
   useEffect(() => {
-    if (searchQuery.length >= 2) {
-      fetchRequests()
-    } else {
+    if (searchQuery.length < 2) {
       setRequests([])
-    }
-  }, [searchQuery])
-
-  const fetchRequests = async () => {
-    try {
-      setIsLoading(true)
-      const response = await fetch(`/api/requests?search=${encodeURIComponent(searchQuery)}&take=20`)
-      if (!response.ok) throw new Error('Failed to fetch requests')
-      
-      const data = await response.json()
-      setRequests(data || [])
-    } catch (error) {
-      console.error('Error fetching requests:', error)
-      toast.error(t('admin.fetchRequestsFailed'))
-    } finally {
       setIsLoading(false)
+      return
     }
-  }
+
+    const controller = new AbortController()
+    const { signal } = controller
+    async function fetchRequests() {
+      try {
+        setIsLoading(true)
+        const response = await fetch(`/api/requests?search=${encodeURIComponent(searchQuery)}&take=20`, { signal })
+        if (!response.ok) throw new Error('Failed to fetch requests')
+        const data = await response.json()
+        if (!signal.aborted) setRequests(data || [])
+      } catch (error) {
+        if (signal.aborted) return
+        console.error('Error fetching requests:', error)
+        toast.error(t('admin.fetchRequestsFailed'))
+      } finally {
+        if (!signal.aborted) setIsLoading(false)
+      }
+    }
+    void fetchRequests()
+    return () => controller.abort()
+  }, [searchQuery, t])
 
   const handleSelectRequest = (request: Request) => {
     setSelectedRequest(request)

@@ -2,7 +2,7 @@
 
 import { useTranslations } from '@/lib/i18n/client'
 import { formatFileSize } from '@/lib/format-file-size'
-import { useState, useCallback } from 'react'
+import { useState } from 'react'
 import { Upload, File, X, Check } from 'lucide-react'
 import { uploadFileAction } from '@/server-actions/files'
 import { Button } from '@/components/ui/button'
@@ -34,7 +34,7 @@ export function FileUploadZone({
   const t = useTranslations()
   const [files, setFiles] = useState<UploadedFile[]>([])
 
-  const handleFileSelect = useCallback(async (selectedFiles: FileList) => {
+  const handleFileSelect = async (selectedFiles: FileList) => {
     const fileArray = Array.from(selectedFiles)
 
     // Check max files limit
@@ -57,7 +57,7 @@ export function FileUploadZone({
     for (const newFile of newFiles) {
       await uploadFile(newFile, requestId)
     }
-  }, [files.length, maxFiles, requestId])
+  }
 
   const uploadFile = async (uploadedFile: UploadedFile, requestId: string) => {
     setFiles((prev) =>

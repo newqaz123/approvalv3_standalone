@@ -259,7 +259,7 @@ export function RestartAttemptDialog({
     return () => {
       cancelled = true
     }
-  }, [instanceId, loadPreview])
+  }, [instanceId, loadPreview, t])
 
   async function handleRestart() {
     if (!canSubmitRestart({

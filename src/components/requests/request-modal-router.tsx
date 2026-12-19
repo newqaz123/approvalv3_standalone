@@ -2,7 +2,7 @@
 
 import type { MessageKey } from '@/lib/i18n/messages'
 import { useTranslations } from '@/lib/i18n/client'
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { SubmitterModal } from "./submitter-modal";
 import { ApproverModal } from "./approver-modal";
@@ -128,13 +128,7 @@ function RequestModalRouterContent({
 		}>
 	>([]);
 
-	useEffect(() => {
-		if (open && requestId) {
-			loadRequestData();
-		}
-	}, [open, requestId]);
-
-	const loadRequestData = async () => {
+	const loadRequestData = useCallback(async () => {
 		setLoading(true);
 		onLoadStateChange?.(true);
 		try {
@@ -205,7 +199,13 @@ function RequestModalRouterContent({
 			setLoading(false);
 			onLoadStateChange?.(false);
 		}
-	};
+	}, [requestId, onLoadStateChange, onLoadError, t, user?.id]);
+
+	useEffect(() => {
+		if (open && requestId) {
+			void loadRequestData();
+		}
+	}, [open, requestId, loadRequestData]);
 
 	if (loading && !requestData) {
 		return (

@@ -253,7 +253,6 @@ export function PaletteSwatches<Token extends ColorToken>({
 									role="radio"
 									aria-label={swatchLabel}
 									aria-checked={selected}
-									aria-pressed={selected}
 									data-color-kind={kind}
 									data-color-token={token}
 									data-color-value={value}

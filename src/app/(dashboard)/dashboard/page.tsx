@@ -3,6 +3,8 @@ import { getRequestLocale } from "@/lib/i18n/server";
 import { FollowUpDashboard } from "@/components/dashboard/follow-up-dashboard";
 import { getFollowUpDashboard } from "@/server-actions/dashboard";
 
+export const dynamic = "force-dynamic";
+
 export default async function DashboardPage() {
 	const data = await getFollowUpDashboard().catch((error) => {
 		console.error("Failed to load dashboard:", error);

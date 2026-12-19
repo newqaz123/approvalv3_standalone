@@ -379,16 +379,7 @@ export function SubmitterModal({
 				solution: initialData?.solution,
 				existingFiles: initialData?.existingFiles,
 			}),
-		[
-				mode,
-				initialData?.requestTitle,
-				initialData?.solution?.title,
-				initialData?.solution?.description,
-				initialData?.solution?.cost,
-				initialData?.solution?.currency,
-				initialData?.solution?.timeline,
-				initialData?.existingFiles,
-			],
+		[mode, initialData?.requestTitle, initialData?.solution, initialData?.existingFiles],
 	);
 
 	// Form states
