@@ -78,6 +78,8 @@ it('org-chart rename controls do not activate the Manage header', async () => {
     await page.getByTestId('unit-overflow-qc').click()
     await page.getByRole('menuitem', { name: 'Manage', exact: true }).click()
     await expect(opens).toHaveText('3')
+    // Radix restores focus asynchronously when the overflow menu closes.
+    await expect(page.getByTestId('unit-overflow-qc')).toBeFocused()
     await page.getByTestId('unit-header-qc').focus()
     await page.keyboard.press('Enter')
     await expect(opens).toHaveText('4')
