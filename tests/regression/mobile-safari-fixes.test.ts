@@ -292,12 +292,14 @@ describe("attachment preview sheet budget", () => {
 	});
 });
 
-describe("sign-in mobile layout", () => {
-	it("uses dynamic viewport height and hides the decorative circles on phones", () => {
-		const page = read("src/app/(auth)/sign-in/[[...sign-in]]/page.tsx");
-
-		assert.match(page, /min-h-dvh/);
-		assert.match(page, /hidden sm:block/);
+describe("authentication mobile layout", () => {
+	it("uses a shared dynamic viewport and bounds the illustration on short screens", () => {
+		const card = read("src/components/auth/auth-card.tsx");
+		assert.match(card, /min-h-dvh/);
+		assert.match(card, /max-h-\[18dvh\]/);
+		for (const route of ["sign-in", "sign-up"]) {
+			assert.match(read(`src/app/(auth)/${route}/[[...${route}]]/page.tsx`), /<AuthCard\b/);
+		}
 	});
 });
 

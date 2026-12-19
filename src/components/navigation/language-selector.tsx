@@ -2,8 +2,9 @@
 
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { RadioGroup } from '@radix-ui/react-dropdown-menu'
-import { DropdownMenuLabel, DropdownMenuRadioItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { Check, Globe2 } from 'lucide-react'
+import { RadioItem, RadioGroup } from '@radix-ui/react-dropdown-menu'
+import { DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { useLocale, useTranslations } from '@/lib/i18n/client'
 import type { Locale } from '@/lib/i18n/locale'
 import { saveLanguage } from '@/server-actions/language'
@@ -12,6 +13,11 @@ const options = [
   { locale: 'th', label: 'common.languageThai' },
   { locale: 'en', label: 'common.languageEnglish' },
 ] as const
+
+const track = 'grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1'
+const segment = 'flex min-h-[44px] cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm font-medium'
+const active = 'bg-white text-blue-700 shadow-sm ring-1 ring-slate-200'
+const inactive = 'text-slate-600 hover:bg-slate-200 peer-hover:bg-slate-200'
 
 type SelectorPlacement = 'menu' | 'public'
 
@@ -123,23 +129,29 @@ export function LanguageSelector({ placement }: { placement: SelectorPlacement }
   if (placement === 'menu') {
     return (
       <>
-        <DropdownMenuSeparator />
-        <RadioGroup value={locale} aria-labelledby={id}>
-          <DropdownMenuLabel id={id}>{t('common.languageLabel')}</DropdownMenuLabel>
-          {options.map(option => (
-            <DropdownMenuRadioItem
-              key={option.locale}
-              value={option.locale}
-              disabled={pending}
-              onSelect={event => {
-                event.preventDefault()
-                selectLanguage(option.locale, placement)
-              }}
-              className="min-h-[44px] cursor-pointer"
-            >
-              <span lang={option.locale}>{t(option.label)}</span>
-            </DropdownMenuRadioItem>
-          ))}
+        <DropdownMenuSeparator className="mx-2 my-1 bg-slate-100" />
+        <RadioGroup value={locale} aria-labelledby={id} className="px-1 pb-1">
+          <DropdownMenuLabel id={id} className="flex items-center gap-3 py-2 text-xs font-medium text-slate-600">
+            <Globe2 aria-hidden="true" className="size-4" />
+            {t('common.languageLabel')}
+          </DropdownMenuLabel>
+          <div className={track}>
+            {options.map(option => (
+              <RadioItem
+                key={option.locale}
+                value={option.locale}
+                disabled={pending}
+                onSelect={event => {
+                  event.preventDefault()
+                  selectLanguage(option.locale, placement)
+                }}
+                className={`${segment} ${locale === option.locale ? active : inactive} outline-none focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-slate-800 data-[disabled]:opacity-50`}
+              >
+                {locale === option.locale && <Check aria-hidden="true" className="size-4" />}
+                <span lang={option.locale}>{t(option.label)}</span>
+              </RadioItem>
+            ))}
+          </div>
         </RadioGroup>
         {failure}
       </>
@@ -147,22 +159,31 @@ export function LanguageSelector({ placement }: { placement: SelectorPlacement }
   }
 
   return (
-    <fieldset className="mb-5 border-b border-slate-100 pb-4">
-      <legend className="text-sm font-semibold text-slate-700">{t('common.languageLabel')}</legend>
-      <div className="flex flex-wrap gap-x-5">
-        {options.map(option => (
-          <label key={option.locale} className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-slate-700">
-            <input
-              type="radio"
-              name={id}
-              checked={locale === option.locale}
-              aria-disabled={pending || undefined}
-              onChange={() => selectLanguage(option.locale, placement)}
-              className="h-4 w-4 accent-indigo-600"
-            />
-            <span lang={option.locale}>{t(option.label)}</span>
-          </label>
-        ))}
+    <fieldset className="min-w-0">
+      <legend className="sr-only">{t('common.languageLabel')}</legend>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <span aria-hidden="true" className="flex grow items-center justify-center gap-2 text-xs font-medium text-slate-600">
+          <Globe2 className="size-4" />
+          {t('common.languageLabel')}
+        </span>
+        <div className={`${track} grow-[2] basis-44`}>
+          {options.map(option => (
+            <label key={option.locale} className="relative">
+              <input
+                type="radio"
+                name={id}
+                checked={locale === option.locale}
+                aria-disabled={pending || undefined}
+                onChange={() => selectLanguage(option.locale, placement)}
+                className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+              />
+              <span lang={option.locale} className={`${segment} ${locale === option.locale ? active : inactive} peer-focus-visible:outline peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-slate-800 peer-aria-disabled:opacity-50`}>
+                {locale === option.locale && <Check aria-hidden="true" className="size-4" />}
+                {t(option.label)}
+              </span>
+            </label>
+          ))}
+        </div>
       </div>
       {failure}
     </fieldset>

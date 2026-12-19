@@ -10,6 +10,7 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
+	DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "@/lib/i18n/client";
@@ -62,7 +63,7 @@ export function UserMenu({
 			<DropdownMenuTrigger asChild>
 				<button
 					className={cn(
-						"flex items-center justify-center rounded-full transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
+						"flex items-center justify-center rounded-full transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 data-[state=open]:ring-2 data-[state=open]:ring-blue-500 data-[state=open]:ring-offset-2",
 						isMobile
 							? "h-11 min-h-[44px] min-w-[44px] bg-blue-600 text-sm font-semibold text-white hover:ring-2 hover:ring-blue-500 hover:ring-offset-2"
 							: "hover:ring-2 hover:ring-blue-500 hover:ring-offset-2",
@@ -78,41 +79,43 @@ export function UserMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="end"
-				sideOffset={8}
-				className="z-[100] w-56 p-1"
+				sideOffset={10}
+				collisionPadding={12}
+				className="z-[100] w-72 max-w-[calc(100vw-24px)] rounded-2xl border-slate-200 p-2 text-slate-700 shadow-xl shadow-slate-900/10"
 			>
-				<DropdownMenuItem asChild>
+				<DropdownMenuItem asChild className="rounded-xl px-3 font-medium focus:bg-blue-50 focus:text-blue-700">
 					<Link
 						href="/profile"
-						className="flex min-h-[44px] cursor-pointer items-center gap-2"
+						className="flex min-h-[44px] cursor-pointer items-center gap-3"
 					>
-						<User className="h-4 w-4" />
+						<User className="h-4 w-4 text-slate-500" />
 						{t("account.profile")}
 					</Link>
 				</DropdownMenuItem>
-				<DropdownMenuItem asChild>
+				<DropdownMenuItem asChild className="rounded-xl px-3 font-medium focus:bg-blue-50 focus:text-blue-700">
 					<Link
 						href="/approval-chain"
-						className="flex min-h-[44px] cursor-pointer items-center gap-2"
+						className="flex min-h-[44px] cursor-pointer items-center gap-3"
 					>
-						<GitBranch className="h-4 w-4" />
+						<GitBranch className="h-4 w-4 text-slate-500" />
 						{t("account.approvalChain")}
 					</Link>
 				</DropdownMenuItem>
-				<DropdownMenuItem asChild>
+				<DropdownMenuItem asChild className="rounded-xl px-3 font-medium focus:bg-blue-50 focus:text-blue-700">
 					<Link
 						href="/change-password"
-						className="flex min-h-[44px] cursor-pointer items-center gap-2"
+						className="flex min-h-[44px] cursor-pointer items-center gap-3"
 					>
-						<Lock className="h-4 w-4" />
+						<Lock className="h-4 w-4 text-slate-500" />
 						{t("account.changePassword")}
 					</Link>
 				</DropdownMenuItem>
+				<DropdownMenuSeparator className="mx-2 my-1 bg-slate-100" />
 				<DropdownMenuItem
 					onSelect={() => {
 						void handleSignOut();
 					}}
-					className="min-h-[44px] cursor-pointer"
+					className="min-h-[44px] cursor-pointer gap-3 rounded-xl px-3 font-medium text-red-600 focus:bg-red-50 focus:text-red-700"
 				>
 					<LogOut className="h-4 w-4" />
 					{t("nav.signOut")}
