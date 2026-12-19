@@ -258,13 +258,10 @@ describe('document chrome banner clearance', () => {
     })
 
     const topMm = parseTopMarginMm(options.margin?.top)
-    // Chromium paints the margin-box banner from the page top inset; the
-    // tallest measured banner (two-line title plus plate shadow) reaches
-    // ~40mm. 45mm keeps a visible gap above the first section band.
-    assert.ok(
-      topMm >= 45 && topMm <= 60,
-      `banner chrome needs a top margin of at least 45mm to clear the body, got ${topMm}mm`,
-    )
+    // Two 25px title lines plus metadata, padding, rules and Chromium's inset.
+    const headerMm = (2 * 25 * 1.12 + 11 * 1.25 + 5 + 5) * 25.4 / 96 + 4 + 5.5
+    assert.ok(topMm > headerMm, `header needs ${headerMm}mm, got ${topMm}mm`)
+    assert.match(options.headerTemplate ?? '', /-webkit-line-clamp:2/)
   })
 
   it('sizes the banner plate to sit at the chrome top inset without pushing it into the body', () => {

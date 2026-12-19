@@ -1,10 +1,8 @@
 /**
  * PDF Generation Library
  *
- * Renders the approved Slate editorial / satin ink approval packet with
- * Puppeteer: a compact slate-blue banner and footer chrome repeated on every
- * report page, plus a flowing tinted-band section body. Uses headless
- * Chromium for HTML-to-PDF conversion.
+ * Renders approval packets with a compact header and numbered footer
+ * repeated on each report page using headless Chromium.
  */
 
 import puppeteer from "puppeteer";
@@ -129,23 +127,27 @@ export function buildDocumentBannerTemplate(data: RequestPDFData): string {
 	const completedLabel = data.completedAt
 		? formatDateShort(data.completedAt)
 		: "";
-	const workflowRange = completedLabel
+	const workflowRange = completedLabel && completedLabel !== createdLabel
 		? `${createdLabel} – ${completedLabel}`
 		: createdLabel;
-	const titleSize =
-		data.title.length > 64 ? 16 : data.title.length > 36 ? 20 : 27;
+	const titleSize = data.title.length > 64 ? 16 : data.title.length > 36 ? 20 : 25;
+	const status = data.status.trim().toLowerCase();
+	const complete = status === "completed" || status === "approved";
+	const statusColor = complete ? "#206353"
+		: status === "rejected" ? "#9b3333"
+		: status.startsWith("pending") ? "#895600"
+		: "#405d75";
 
-	return `<div style="width:100%;padding:0 12mm 0;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
-  <div style="position:relative;overflow:hidden;border:1px solid #344b60;border-radius:8px;background:linear-gradient(110deg, #3a5269 0%, #465f76 58%, #526c83 100%);color:#fbfcfd;box-shadow:0 8px 18px rgba(38,62,83,.16);padding:5.5mm 8.5mm 5mm;">
-    <div style="position:absolute;left:0;right:0;top:0;height:1.2mm;background:linear-gradient(90deg, rgba(255,255,255,.38), rgba(255,255,255,0) 68%);"></div>
-    <div style="display:flex;align-items:center;gap:6mm;">
-      <div style="font-size:${titleSize}px;line-height:1.05;font-weight:700;letter-spacing:-.02em;color:#ffffff;">${escapeHtml(data.title)}</div>
-      <div style="margin-left:auto;flex:none;color:#edf3f7;font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;">${escapeHtml(data.status)}</div>
+	return `<div style="width:100%;padding:0 12mm 0;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;color:#263443;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:6mm;border-top:4px solid #405d75;border-bottom:1px solid #afbec9;padding:2mm 0;">
+    <div style="min-width:0;">
+      <div style="font-size:${titleSize}px;line-height:1.12;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;">${escapeHtml(data.title)}</div>
+      <div style="margin-top:5px;font-size:11px;line-height:1.25;color:#465f76;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(data.requester.name)} · ${escapeHtml(data.department)}</div>
     </div>
-    <div style="margin-top:3mm;padding-top:2.2mm;border-top:1px solid rgba(232,240,247,.3);">
-      <span style="color:#d8e2ea;font-size:9.5px;font-weight:500;">${escapeHtml(data.requester.name)} · ${escapeHtml(data.department)} · ${escapeHtml(workflowRange)}</span>
+    <div style="flex:none;text-align:right;">
+      <div style="color:${statusColor};font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;">${complete ? "✓ " : ""}${escapeHtml(data.status)}</div>
+      <div style="margin-top:6px;color:#465f76;font-size:11px;">${escapeHtml(workflowRange)}</div>
     </div>
-    <div style="position:absolute;left:8.5mm;right:8.5mm;bottom:0;height:1px;background:linear-gradient(90deg,#b3c7d8,rgba(179,199,216,0));opacity:.72;"></div>
   </div>
 </div>`;
 }
@@ -181,11 +183,8 @@ export function resolvePdfRenderOptions(
 	}
 	return {
 		...pdfOptions,
-		// The banner chrome occupies the top margin on every report page. The
-		// margin-box banner starts ~5.5mm below the page top and the tallest
-		// banner plate (two-line title plus shadow) reaches ~40mm, so 45mm keeps
-		// the banner fully above the first section band on every page.
-		margin: { top: "45mm", right: "12mm", bottom: "14mm", left: "12mm" },
+		// Allow for Chromium's top inset, two title lines and the metadata row.
+		margin: { top: "32mm", right: "12mm", bottom: "14mm", left: "12mm" },
 		displayHeaderFooter: true,
 		headerTemplate: options.headerTemplate ?? "<span></span>",
 		footerTemplate: options.footerTemplate ?? buildDocumentFooterTemplate(),

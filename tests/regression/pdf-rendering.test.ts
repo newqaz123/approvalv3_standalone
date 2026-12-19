@@ -82,25 +82,26 @@ const sampleData: RequestPDFData = {
   generatedBy: 'Admin User',
 }
 
-describe('slate satin banner chrome', () => {
-  it('builds the compact slate banner with white title, plain status label, and value-only inline metadata', () => {
+describe('approval document header', () => {
+  it('pairs the request identity with the status and workflow dates', () => {
     const banner = buildDocumentBannerTemplate(sampleData)
-
-    // Compact premium slate-blue 8px-radius banner plate.
-    assert.match(banner, /border-radius:\s*8px/)
-    assert.match(banner, /linear-gradient\(110deg,\s*#3a5269\b/)
-    assert.match(banner, /border:\s*1px solid #344b60/)
-    // White large dynamic request name.
+    assert.match(banner, /border-top:4px solid #405d75/)
+    assert.doesNotMatch(banner, /border-radius|gradient|box-shadow/)
     assert.match(banner, /Cooling Tower Motor Replacement/)
-    assert.match(banner, /font-size:\s*2[0-9]px/)
-    assert.match(banner, /color:\s*#ffffff/)
-    // Plain status text in the banner title row (no chip styling).
-    assert.match(banner, /text-transform:\s*uppercase/)
-    assert.match(banner, />Completed</)
-    assert.doesNotMatch(banner, /border-radius:\s*999px/)
-    // Value-only inline metadata (requester · department · date range).
-    assert.match(banner, /Narin P\. · Operations · May 1, 2026 – May 10, 2026/)
-    assert.doesNotMatch(banner, /Requester:|Department:|Dates:|Status:/)
+    assert.match(banner, /Narin P\. · Operations/)
+    assert.match(banner, /✓ Completed/)
+    assert.match(banner, /May 1, 2026 – May 10, 2026/)
+  })
+
+  it('prints a shared date once and reserves the checkmark for success', () => {
+    for (const [status, color] of [['PENDING', '#895600'], ['Rejected', '#9b3333']]) {
+      const banner = buildDocumentBannerTemplate({
+        ...sampleData, status, completedAt: sampleData.createdAt,
+      })
+      assert.equal(banner.match(/May 1, 2026/g)?.length, 1)
+      assert.ok(banner.includes(color) && banner.includes(status))
+      assert.doesNotMatch(banner, /✓| – /)
+    }
   })
 
   it('repeats the banner through per-page header chrome and keeps live page numbers footer-only', () => {
@@ -114,9 +115,7 @@ describe('slate satin banner chrome', () => {
     })
 
     assert.equal(options.displayHeaderFooter, true)
-    // The banner chrome needs a banner-height top margin so it repeats on every
-    // page without painting over the flowing body (tallest banner ~40mm).
-    assert.match(String(options.margin?.top ?? ''), /^4[5-9]mm$|^5[0-9]mm$/, `expected banner-clearing top margin (>=45mm), got ${String(options.margin?.top)}`)
+    assert.equal(options.margin?.top, '32mm')
     assert.match(options.headerTemplate ?? '', /Cooling Tower Motor Replacement/)
     assert.ok(!options.headerTemplate?.includes('pageNumber'))
     assert.match(options.footerTemplate ?? '', /class="pageNumber"/)
