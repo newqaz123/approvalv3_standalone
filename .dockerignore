@@ -9,6 +9,12 @@ README.md
 .agents/
 .codex/
 .pi-subagents/
+.pi/
+.superpowers/
+.worktrees/
+.local-runtime/
+presentation-output/
+scratch/
 .graphifyignore
 graphify-out/
 plugins/

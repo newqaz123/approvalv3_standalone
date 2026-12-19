@@ -6,11 +6,13 @@ A fully self-contained internal document approval workflow system. No external s
 
 ### Development
 
+Use Node.js 22.12 or newer. Docker builds include Node.js 22. The build needs access to the npm registry and `cdn.sheetjs.com` for the pinned SheetJS release.
+
 ```bash
 # 1. Clone and install
 git clone <your-repo-url>
 cd ApprovalAppV3_Standalone
-npm install
+npm ci
 
 # 2. Configure environment
 cp .env.example .env.local

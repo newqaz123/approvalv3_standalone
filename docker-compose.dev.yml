@@ -20,7 +20,7 @@ services:
 
   # Development Application Service
   app:
-    image: node:20-alpine
+    image: node:22-alpine
     container_name: approval-app
     ports:
       - "3000:3000"
@@ -44,7 +44,7 @@ services:
 
   # Prisma Studio Service
   studio:
-    image: node:20-alpine
+    image: node:22-alpine
     container_name: approval-studio
     ports:
       - "5555:5555"

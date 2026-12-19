@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for Next.js with Prisma
 # Uses full build (not standalone) to avoid server action tracing issues
 
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 # Install dependencies required for Prisma and Puppeteer on Alpine
 RUN apk add --no-cache libc6-compat openssl curl chromium nss freetype harfbuzz ca-certificates ttf-freefont
 
@@ -29,7 +29,7 @@ RUN npx prisma generate
 RUN npm run build
 
 # Stage: Migration runner (Prisma CLI + client + seed deps)
-FROM node:20-alpine AS migrator
+FROM node:22-alpine AS migrator
 RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 COPY --from=builder /app/prisma ./prisma
