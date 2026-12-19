@@ -297,7 +297,7 @@ describe("authentication mobile layout", () => {
 		const card = read("src/components/auth/auth-card.tsx");
 		assert.match(card, /min-h-dvh/);
 		assert.match(card, /max-h-\[18dvh\]/);
-		for (const route of ["sign-in", "sign-up"]) {
+		for (const route of ["sign-in"]) {
 			assert.match(read(`src/app/(auth)/${route}/[[...${route}]]/page.tsx`), /<AuthCard\b/);
 		}
 	});

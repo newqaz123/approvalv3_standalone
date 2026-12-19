@@ -1,13 +1,5 @@
-/**
- * NextAuth.js v5 Configuration
- *
- * Split architecture:
- * - auth-config.ts (this file): Full config with Credentials provider (Node.js runtime)
- * - Middleware uses auth() export which handles JWT validation (Edge-compatible)
- *
- * The authorize() callback runs server-side only (not in Edge middleware).
- * Middleware only reads/validates the JWT token, which is Edge-safe.
- */
+// Both middleware and route handlers use the Node runtime for database-backed session checks.
+import { loginAttempts } from './login-attempts'
 import NextAuth from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
 import type { NextAuthConfig } from 'next-auth'
@@ -49,11 +41,12 @@ const authConfig: NextAuthConfig = {
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
+        if (typeof credentials?.email !== 'string' || typeof credentials.password !== 'string' ||
+            !credentials.email.trim() || credentials.email.length > 320 || !credentials.password ||
+            !loginAttempts.reserve(credentials.email)) {
           return null
         }
 
-        // Dynamic imports to avoid Edge Runtime issues in middleware
         const { compare } = await import('bcryptjs')
         const prisma = (await import('@/lib/prisma')).default
 
@@ -82,6 +75,7 @@ const authConfig: NextAuthConfig = {
           return null
         }
 
+        loginAttempts.clear(email)
         return {
           id: user.id,
           email: user.email,
@@ -100,19 +94,25 @@ const authConfig: NextAuthConfig = {
     signIn: '/sign-in',
   },
   callbacks: {
-    async jwt({ token, user, trigger, session }) {
+    async jwt({ token, user }) {
       if (user) {
         token.id = user.id
         token.name = user.name
         token.role = user.role
         token.forcePasswordChange = user.forcePasswordChange
-      }
-
-      // Allow session updates (e.g., after password change)
-      if (trigger === 'update' && session) {
-        if (session.name) token.name = session.name
-        if (session.role) token.role = session.role
-        if (session.forcePasswordChange !== undefined) token.forcePasswordChange = session.forcePasswordChange
+      } else {
+        // Never accept identity or permission changes from client session updates.
+        if (typeof token.id !== 'string' || !token.id) return null
+        const prisma = (await import('@/lib/prisma')).default
+        const current = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: { isActive: true, name: true, email: true, role: true, forcePasswordChange: true },
+        })
+        if (!current?.isActive) return null
+        token.name = current.name
+        token.email = current.email
+        token.role = current.role
+        token.forcePasswordChange = current.forcePasswordChange
       }
 
       return token

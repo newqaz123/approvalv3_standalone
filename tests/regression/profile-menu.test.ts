@@ -97,7 +97,7 @@ describe('profile and approval-chain user menu', () => {
   it('updates the NextAuth session name after profile edits', () => {
     const authConfig = readFileSync('src/lib/auth-config.ts', 'utf8')
 
-    assert.match(authConfig, /if \(session\.name\) token\.name = session\.name/)
+    assert.match(authConfig, /token\.name = current\.name/)
     assert.match(authConfig, /session\.user\.name = token\.name as string/)
   })
 

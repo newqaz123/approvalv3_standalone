@@ -1,5 +1,4 @@
 import type { ComponentProps, ReactNode } from "react";
-import Link from "next/link";
 import { ArrowRight, Loader2, type LucideIcon } from "lucide-react";
 import { LanguageSelector } from "@/components/navigation/language-selector";
 
@@ -7,13 +6,10 @@ type AuthCardProps = {
 	title: string;
 	titleLang?: string;
 	intro: string;
-	prompt: string;
-	href: "/sign-in" | "/sign-up";
-	linkLabel: string;
 	children: ReactNode;
 };
 
-export function AuthCard({ title, titleLang, intro, prompt, href, linkLabel, children }: AuthCardProps) {
+export function AuthCard({ title, titleLang, intro, children }: AuthCardProps) {
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-[radial-gradient(ellipse_at_top,#deebff,#f5f8fd_68%)] px-3 py-4 sm:px-4 sm:py-6">
 			<div className="w-full max-w-[440px] overflow-hidden rounded-3xl border border-white bg-white shadow-[0_18px_60px_-22px_rgba(30,64,130,0.28),0_2px_6px_rgba(30,64,130,0.05)]">
@@ -26,12 +22,6 @@ export function AuthCard({ title, titleLang, intro, prompt, href, linkLabel, chi
 				</header>
 				<div className="px-5 pb-6 sm:px-10 sm:pb-8">
 					{children}
-					<p className="mt-5 text-center text-sm text-slate-500">
-						{prompt}{" "}
-						<Link href={href} className="font-semibold text-blue-600 transition-colors hover:text-blue-700">
-							{linkLabel}
-						</Link>
-					</p>
 					<div className="mt-6 border-t border-slate-100 pt-4">
 						<LanguageSelector placement="public" />
 					</div>

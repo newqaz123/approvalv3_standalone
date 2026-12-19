@@ -238,3 +238,11 @@ docker compose -f docker-compose.dev.yml up -d
 ```
 
 Use `.env.local` and `http://localhost:3000` for local development. Do not use the production deployment coordinator against local development services.
+
+## Staff-only deployment
+
+Use administrator-created accounts. Review existing accounts before rollout because removing registration leaves existing users intact. Put the HTTPS proxy on the same host as Docker, with company VPN or identity-gateway access and MFA for remote staff. PostgreSQL is internal to Compose. Run database maintenance through the database container. The app and optional Studio bind to loopback only. Set POSTGRES_PASSWORD in the production environment file.
+
+Rebuild and deploy the app and recreate services with the updated production Compose configuration. Rotate the authentication secret at cutover to invalidate old sessions and plan for everyone to sign in again. The session lifetime setting is 7 days and can refresh with activity. Account status and role are checked on session validation. Password changes alone do not revoke every session.
+
+The standalone login guard permits eight attempts per account per minute and resets on success or process restart. Add gateway throttling across clients and instances. Monitor repeated failures and database load.

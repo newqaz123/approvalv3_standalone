@@ -7,13 +7,11 @@ services:
   db:
     image: postgres:15-alpine
     container_name: approval-db
-    ports:
-      - "5432:5432"
     env_file:
       - .env.production
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-app_db}
     volumes:
       - db_data:/var/lib/postgresql/data
@@ -72,7 +70,7 @@ services:
     image: approval-app:latest
     container_name: approval-app
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file:
       - .env.production
     environment:
@@ -103,12 +101,12 @@ services:
       start_period: 40s
 
   # Prisma Studio — visual database browser
-  # Access at http://your-server-ip:5555
+  # Access at http://127.0.0.1:5555 on the host only
   studio:
     image: approval-migrate:latest
     container_name: approval-studio
     ports:
-      - "5555:5555"
+      - "127.0.0.1:5555:5555"
     env_file:
       - .env.production
     command: npx prisma studio --hostname 0.0.0.0

@@ -201,7 +201,7 @@ Request Created → Approval Chain (Level 1 → 2 → 3)
 ├── src/
 │   ├── app/                   # Next.js App Router pages
 │   │   ├── (admin)/           # Admin pages
-│   │   ├── (auth)/            # Sign-in/sign-up
+│   │   ├── (auth)/            # Staff sign-in
 │   │   ├── (dashboard)/       # Dashboard, requests, engineering
 │   │   └── api/               # API routes (auth, upload, health)
 │   ├── components/            # React components (shadcn/ui based)

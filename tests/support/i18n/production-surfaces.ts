@@ -8,7 +8,7 @@ export type ProductionSurface = {
 export const productionSurfaces = [
   { pattern: '/', path: '/', role: 'public', heading: 'redirect' },
   { pattern: '/sign-in/[[...sign-in]]', path: '/sign-in', role: 'public', heading: { en: 'Approval System', th: 'Approval System' } },
-  { pattern: '/sign-up/[[...sign-up]]', path: '/sign-up', role: 'public', heading: { en: 'Create Account', th: 'สร้างบัญชี' } },
+  { pattern: '/sign-up/[[...sign-up]]', path: '/sign-up', role: 'public', heading: 'redirect' },
   { pattern: '/profile', path: '/profile', role: 'requester', heading: { en: 'Profile', th: 'โปรไฟล์' } },
   { pattern: '/change-password', path: '/change-password', role: 'requester', heading: { en: 'Change Password', th: 'เปลี่ยนรหัสผ่าน' } },
   { pattern: '/approval-chain', path: '/approval-chain', role: 'requester', heading: { en: 'Approval Chain', th: 'สายอนุมัติ' } },

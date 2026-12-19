@@ -4,7 +4,6 @@ import { productionSurface } from '../support/i18n/production-surfaces'
 
 const home = productionSurface('/')
 const login = productionSurface('/sign-in/[[...sign-in]]')
-const signup = productionSurface('/sign-up/[[...sign-up]]')
 const profile = productionSurface('/profile')
 const approvalChain = productionSurface('/approval-chain')
 const changePassword = productionSurface('/change-password')
@@ -105,24 +104,13 @@ test('public language survives reload without losing a draft; the account wins u
 
   const noScript = await browser.newContext({ storageState: await context.storageState(), javaScriptEnabled: false })
   try {
-    await expectFirstDocument(noScript, '/sign-up', 'th', 'สร้างบัญชี')
+    await expectFirstDocument(noScript, '/sign-in', 'th', login.heading.th)
   } finally {
     await noScript.close()
   }
-  await page.goto(signup.path)
-  await expect(page.getByRole('heading', { name: signup.heading.th })).toBeVisible()
-  await expect(publicSelector(page).getByRole('radio', { checked: true })).toHaveAccessibleName('ไทย')
-  await page.locator('#name').fill('Duplicate email test')
-  await page.locator('#email').fill(ALICE)
-  await page.locator('#password').fill('not-applied-test-password')
-  await page.locator('#confirmPassword').fill('not-applied-test-password')
-  await page.getByRole('button', { name: 'สร้างบัญชี', exact: true }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'อีเมลนี้มีบัญชีแล้ว' })).toBeVisible()
-  await publicSelector(page).getByRole('radio', { name: 'English' }).click()
-  await expect(page.getByRole('heading', { name: signup.heading.en, exact: true })).toBeVisible()
-  await expect(page.locator('#email')).toHaveValue(ALICE)
-  await expect(page.getByRole('alert').filter({ hasText: 'A user with this email already exists' })).toBeVisible()
-  await publicSelector(page).getByRole('radio', { name: 'ไทย' }).click()
+  await page.goto('/sign-up')
+  await expect(page).toHaveURL(`${BASE_URL}/sign-in`)
+  await expect(page.locator('a[href="/sign-up"]')).toHaveCount(0)
   await expect(lang(page)).toHaveAttribute('lang', 'th')
   await page.goto('/missing-language-test-page')
   await expect(lang(page)).toHaveAttribute('lang', 'th')

@@ -2,14 +2,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// The sign-in and sign-up forms are client components. Until React hydrates,
+// The sign-in form is a client component. Until React hydrates,
 // pressing the submit button is a native form submit, and a <form> without a
 // method sends a GET: the email and password end up in the URL, the browser
 // history and the server logs. method="post" keeps them in the request body.
 // Once hydrated, onSubmit calls preventDefault and the form works as before.
 const CREDENTIAL_FORM_PAGES = [
 	"src/app/(auth)/sign-in/[[...sign-in]]/page.tsx",
-	"src/app/(auth)/sign-up/[[...sign-up]]/page.tsx",
 ];
 
 describe("credential forms submit with POST", () => {

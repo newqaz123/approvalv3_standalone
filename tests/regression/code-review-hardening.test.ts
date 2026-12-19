@@ -111,8 +111,9 @@ describe('L12: dead code and PII log cleanup', () => {
     assert.equal(existsSync('src/components/requests/request-detail-modal.tsx'), false)
   })
 
-  it('does not log the signup email address', () => {
-    const source = read('src/server-actions/auth.ts')
-    assert.doesNotMatch(source, /console\.\w+\([^)]*input\.email/)
+  it('keeps self-registration disabled', () => {
+    assert.equal(existsSync('src/server-actions/auth.ts'), false)
+    assert.match(read('src/app/(auth)/sign-up/[[...sign-up]]/page.tsx'), /redirect\('\/sign-in'\)/)
+    assert.doesNotMatch(read('src/app/(auth)/sign-in/[[...sign-in]]/page.tsx'), /sign-up/)
   })
 })

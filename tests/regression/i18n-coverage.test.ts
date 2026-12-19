@@ -24,6 +24,7 @@ test('the localization matrix covers every tracked production page', () => {
   assert.deepEqual(productionSurfaces.map(({ pattern }) => pattern).sort(), trackedProductionPagePatterns())
   assert.deepEqual(productionSurfaces.filter(({ heading }) => heading === 'redirect'), [
     { pattern: '/', path: '/', role: 'public', heading: 'redirect' },
+    { pattern: '/sign-up/[[...sign-up]]', path: '/sign-up', role: 'public', heading: 'redirect' },
   ])
   for (const { pattern, path, heading } of productionSurfaces) {
     const concretePattern = pattern.split('/').map(part => {

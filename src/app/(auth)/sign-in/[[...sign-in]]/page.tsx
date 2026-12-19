@@ -53,9 +53,6 @@ export default function SignInPage() {
 			title="Approval System"
 			titleLang="en"
 			intro={t("account.signInIntro")}
-			prompt={t("account.noAccount")}
-			href="/sign-up"
-			linkLabel={t("account.createOne")}
 		>
 			<form method="post" onSubmit={handleSubmit} className="space-y-5">
 				<AuthField

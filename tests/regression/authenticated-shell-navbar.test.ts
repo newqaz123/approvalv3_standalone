@@ -38,8 +38,9 @@ describe("authenticated shell and navigation", () => {
 			const source = read(path);
 			assert.match(source, /AUTHENTICATED_SHELL_CLASS/);
 			assert.doesNotMatch(source, /md:max-w-7xl/);
-			assert.match(source, /<MobileNav \/>/);
-			assert.match(source, /<Navbar \/>/);
+			const props = path === dashboardLayout ? " showBudgetMonitor={showBudgetMonitor}" : "";
+			assert.ok(source.includes(`<MobileNav${props} />`), path);
+			assert.ok(source.includes(`<Navbar${props} />`), path);
 		}
 	});
 

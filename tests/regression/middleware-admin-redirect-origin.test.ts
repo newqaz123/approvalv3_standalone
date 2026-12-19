@@ -39,7 +39,11 @@ type Middleware = (req: NextRequest) => Promise<Response>
 let middleware: Middleware
 let savedEnv: Record<string, string | undefined> = {}
 
+const savedPrisma = globalThis.prismaGlobal
+let account = { role: 'general_dept', isActive: true, forcePasswordChange: false }
+
 async function mintSessionCookie(role: string): Promise<string> {
+  account = { role, isActive: true, forcePasswordChange: false }
   const token = await encode({
     token: {
       id: 'regression-user-1',
@@ -91,14 +95,34 @@ describe('middleware admin-route denial keeps the session on-origin', () => {
     delete process.env.AUTH_SECRET
     delete process.env.NEXTAUTH_URL
     delete process.env.AUTH_URL
+    globalThis.prismaGlobal = {
+      user: { findUnique: async () => account },
+    } as unknown as NonNullable<typeof globalThis.prismaGlobal>
     middleware = (await import('../../src/middleware')).default as Middleware
   })
 
   after(() => {
+    globalThis.prismaGlobal = savedPrisma
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
+  })
+
+  it('rejects an existing session after deactivation', async () => {
+    const cookie = await mintSessionCookie('admin')
+    account.isActive = false
+    const response = await middleware(adminOrganizationRequest(cookie, { host: '127.0.0.1:9999' }))
+    assert.equal(new URL(response.headers.get('location')!).pathname, '/sign-in')
+  })
+
+  it('uses the current role after an admin is demoted', async () => {
+    const cookie = await mintSessionCookie('admin')
+    account.role = 'general_dept'
+    const response = await middleware(new NextRequest(BROWSER_ORIGIN, {
+      headers: { cookie, host: '127.0.0.1:9999', 'x-forwarded-proto': 'http' },
+    }))
+    assert.equal(response.headers.get('location'), BROWSER_ORIGIN + '/requests/my-actions')
   })
 
   for (const [role, destination] of [
