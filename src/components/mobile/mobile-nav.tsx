@@ -25,7 +25,6 @@ const tabs: Tab[] = [
   { label: 'nav.myRequests', href: '/requests', icon: FileText },
   { label: 'nav.pendingApprovals', href: '/requests/my-actions', icon: Bell, badge: true },
   { label: 'nav.analytics', href: '/analytics', icon: BarChart3 },
-  { label: 'nav.budget', href: '/budget-monitor', icon: WalletCards },
 ]
 
 const engineeringTabs: Tab[] = [
@@ -33,11 +32,11 @@ const engineeringTabs: Tab[] = [
   { label: 'nav.myRequests', href: '/requests', icon: FileText },
   { label: 'nav.pendingApprovals', href: '/requests/my-actions', icon: Bell, badge: true },
   { label: 'nav.analytics', href: '/analytics', icon: BarChart3 },
-  { label: 'nav.budget', href: '/budget-monitor', icon: WalletCards },
 ]
 
 // Admin is a flag on top of the user's unit, so this tab is appended to the
 // unit tabs instead of replacing them.
+const budgetTab: Tab = { label: 'nav.budget', href: '/budget-monitor', icon: WalletCards }
 const adminTab: Tab = { label: 'nav.admin', href: '/admin', icon: Settings, matchNested: true }
 
 /**
@@ -45,7 +44,7 @@ const adminTab: Tab = { label: 'nav.admin', href: '/admin', icon: Settings, matc
  * Visible only on mobile breakpoints (< lg).
  * Auto-hides when scrolling down unless it has focus or the menu is open.
  */
-export function MobileNav() {
+export function MobileNav({ showBudgetMonitor = false }: { showBudgetMonitor?: boolean }) {
   const t = useTranslations()
   const pathname = usePathname()
   const { data: session } = useSession()
@@ -58,7 +57,8 @@ export function MobileNav() {
   const [canWorkOnSolutions, setCanWorkOnSolutions] = useState(false)
   const isEngineering = canWorkOnSolutions
   const isAdmin = user?.role === 'admin'
-  const unitTabs = isEngineering ? engineeringTabs : tabs
+  const baseTabs = isEngineering ? engineeringTabs : tabs
+  const unitTabs = showBudgetMonitor ? [...baseTabs, budgetTab] : baseTabs
   const visibleTabs = isAdmin ? [...unitTabs, adminTab] : unitTabs
   // Five labelled tabs fit from md; the extra Admin tab needs ~845px.
   const labelVisibleClass = isAdmin

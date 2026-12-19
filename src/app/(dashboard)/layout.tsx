@@ -16,14 +16,16 @@ export default async function DashboardLayout({
     redirect('/sign-in')
   }
 
+  const showBudgetMonitor = process.env.SHOW_BUDGET_MONITOR_NAV === 'true'
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Mobile navigation - visible only on small screens */}
-      <MobileNav />
+      <MobileNav showBudgetMonitor={showBudgetMonitor} />
 
       {/* Desktop navigation - visible only on large screens and up */}
       <div className="hidden lg:block">
-        <Navbar />
+        <Navbar showBudgetMonitor={showBudgetMonitor} />
       </div>
 
       {/* Main content with top padding on mobile for fixed nav */}

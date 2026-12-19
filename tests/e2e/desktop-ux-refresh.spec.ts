@@ -168,9 +168,12 @@ test.describe("Desktop UX Refresh — baseline acceptance (observed RED before p
 			"Requests",
 			"My Actions",
 			"Analytics",
-			"Budget Monitor",
+			...(process.env.SHOW_BUDGET_MONITOR_NAV === "true" ? ["Budget Monitor"] : []),
 			"Admin Panel",
 		];
+		if (process.env.SHOW_BUDGET_MONITOR_NAV !== "true") {
+			await expect(desktopNavbar(page).locator('a[href="/budget-monitor"]')).toHaveCount(0);
+		}
 		for (const label of linkLabels) {
 			const link = desktopNavbar(page).getByRole("link", { name: label });
 			await expect(link, `navbar link "${label}" is visible`).toBeVisible();

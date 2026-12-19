@@ -32,7 +32,7 @@ function navLinkClass(isActive: boolean) {
 	);
 }
 
-export function Navbar() {
+export function Navbar({ showBudgetMonitor = false }: { showBudgetMonitor?: boolean }) {
 	const t = useTranslations();
 	const { data: session } = useSession();
 	const user = session?.user;
@@ -164,14 +164,16 @@ export function Navbar() {
 								{t("nav.analytics")}
 							</Link>
 
-							<Link
-								href="/budget-monitor"
-								aria-current={isBudgetMonitorActive ? "page" : undefined}
-								className={navLinkClass(isBudgetMonitorActive)}
-							>
-								<WalletCards className="h-4 w-4" />
-								{t("nav.budgetMonitor")}
-							</Link>
+							{showBudgetMonitor && (
+								<Link
+									href="/budget-monitor"
+									aria-current={isBudgetMonitorActive ? "page" : undefined}
+									className={navLinkClass(isBudgetMonitorActive)}
+								>
+									<WalletCards className="h-4 w-4" />
+									{t("nav.budgetMonitor")}
+								</Link>
+							)}
 
 							{!isEngineering && (
 								<Link
