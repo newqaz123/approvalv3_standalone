@@ -1,3 +1,4 @@
+import { pdfFilename } from '../../src/lib/pdf-filename'
 import { expect, test, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
@@ -577,7 +578,9 @@ test('the completed approval packet PDF and retention ZIP preserve page content 
   async function packet(open: string, download: string) {
     await page.getByRole('button', { name: open, exact: true }).click()
     const [file] = await Promise.all([page.waitForEvent('download', { timeout: 35_000 }), page.getByRole('button', { name: download, exact: true }).click()])
-    expect(file.suggestedFilename()).toBe('Approval_Package_Coverage_approval_packet_2026-03-25.pdf')
+    expect(file.suggestedFilename()).toBe(pdfFilename('Approval_Package', {
+      title, organizationUnit: { name: rootName }, createdAt: new Date(2026, 2, 25),
+    }))
     return { filename: file.suggestedFilename(), report: await pdfPageContent(await readFile(await file.path())) }
   }
 

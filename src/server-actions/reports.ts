@@ -1,5 +1,6 @@
 'use server'
 
+import { pdfFilename } from '@/lib/pdf-filename'
 import { auth } from '@/lib/auth-config'
 import prisma from '@/lib/prisma'
 import { generateRequestPDF, RequestPDFData } from '@/lib/pdf'
@@ -53,32 +54,6 @@ function checkRateLimit(userId: string): boolean {
   userLimit.count += 1
   pdfRateLimit.set(userId, userLimit)
   return false
-}
-
-/**
- * Sanitize a string for use in filename
- * Removes special characters and limits length
- */
-function sanitizeForFilename(input: string, maxLength: number = 50): string {
-  // Remove special characters, keep alphanumeric and spaces
-  let sanitized = input.replace(/[^a-zA-Z0-9\s]/g, '').trim()
-  // Replace spaces with underscores
-  sanitized = sanitized.replace(/\s+/g, '_')
-  // Limit length
-  if (sanitized.length > maxLength) {
-    sanitized = sanitized.substring(0, maxLength)
-  }
-  return sanitized || 'Request'
-}
-
-/**
- * Format date as YYYY-MM-DD
- */
-function formatDateAsYYYYMMDD(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 const exportApproverSelect = {
@@ -335,13 +310,11 @@ export async function exportRequestAsPDF(requestId: string) {
 
     const { pdfData, request } = await buildRequestPDFData(requestId, userId)
     const pdfBuffer = await generateRequestPDF(pdfData)
-    const sanitizedTopic = sanitizeForFilename(request.title)
-    const dateStr = formatDateAsYYYYMMDD(request.createdAt)
 
     return {
       success: true,
       data: pdfBuffer.toString('base64'),
-      filename: `Request_${sanitizedTopic}_${dateStr}.pdf`,
+      filename: pdfFilename('Request', request),
       contentType: 'application/pdf',
     }
   } catch (error) {
@@ -410,13 +383,11 @@ export async function exportRequestPackageAsPDF(requestId: string, items: Export
     }
 
     const mergedPdf = await mergePdfBuffers(pdfBuffers)
-    const sanitizedTopic = sanitizeForFilename(request.title)
-    const dateStr = formatDateAsYYYYMMDD(request.createdAt)
 
     return {
       success: true,
       data: mergedPdf.toString('base64'),
-      filename: `Approval_Package_${sanitizedTopic}_${dateStr}.pdf`,
+      filename: pdfFilename('Approval_Package', request),
       contentType: 'application/pdf',
     }
   } catch (error) {
