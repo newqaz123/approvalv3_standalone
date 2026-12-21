@@ -152,11 +152,11 @@ export function SubTaskStageSettings({ initialStages }: SubTaskStageSettingsProp
   return (
     <div className="space-y-6">
       <Card role="region" aria-label={t('admin.addStageCard')}>
-        <CardHeader className="p-6 pb-3">
+        <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
           <CardTitle className="text-base">{t('admin.addStage')}</CardTitle>
           <CardDescription>{t('admin.addStageHelp')}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 p-6 pt-0 md:grid-cols-[1fr_auto]">
+        <CardContent className="grid grid-cols-1 gap-3 max-sm:px-4 max-sm:pb-4 sm:grid-cols-[minmax(0,1fr)_auto]">
           <Input
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
@@ -177,10 +177,10 @@ export function SubTaskStageSettings({ initialStages }: SubTaskStageSettingsProp
       </Card>
 
       <Card role="region" aria-label={t('admin.stageListCard')}>
-        <CardHeader className="p-6 pb-3">
+        <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
           <CardTitle className="text-base">{t('admin.stageList')}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3 p-6 pt-0">
+        <CardContent className="space-y-3 max-sm:px-4 max-sm:pb-4">
           {stages.map((stage) => {
             const draftName = draftNames[stage.id] ?? stage.name
             const isPending = pendingId === stage.id
@@ -189,51 +189,53 @@ export function SubTaskStageSettings({ initialStages }: SubTaskStageSettingsProp
             return (
               <div
                 key={stage.id}
-                className="grid min-h-[68px] gap-3 rounded-lg border bg-background p-3 md:grid-cols-[auto_1fr_auto_auto_auto] md:items-center"
+                className="grid min-h-[68px] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg border bg-background p-3 md:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] md:gap-3"
               >
                 <div
-                  className="flex h-10 w-8 items-center justify-center text-muted-foreground"
+                  className="hidden h-10 w-8 items-center justify-center text-muted-foreground md:flex"
                   aria-label={t('admin.dragHandle')}
                   title={t('admin.dragHandle')}
                 >
                   <GripVertical className="h-5 w-5" />
                 </div>
 
-                <div className="flex min-w-0 flex-col gap-2 md:flex-row md:items-center">
-                  <Input
-                    value={draftName}
-                    disabled={stage.isOthers}
-                    onChange={(event) => {
-                      const name = event.target.value
-                      setDraftNames(current => ({ ...current, [stage.id]: name }))
-                    }}
-                    aria-label={t('admin.stageNameFor', { name: stage.name })}
-                    className="h-11 md:max-w-xl"
-                  />
+                <Input
+                  value={draftName}
+                  disabled={stage.isOthers}
+                  onChange={(event) => {
+                    const name = event.target.value
+                    setDraftNames(current => ({ ...current, [stage.id]: name }))
+                  }}
+                  aria-label={t('admin.stageNameFor', { name: stage.name })}
+                  className="col-span-full h-11 min-w-0 md:col-span-1 md:max-w-xl"
+                />
+
+                <div className="flex flex-wrap items-center gap-1.5">
                   {isCompletedDefaultStage && (
                     <Badge variant="outline" className="w-fit">{t('admin.default')}</Badge>
                   )}
                   {stage.isOthers && (
                     <Badge variant="secondary" className="w-fit">Others</Badge>
                   )}
+                  <Badge
+                    variant={stage.isActive ? 'secondary' : 'outline'}
+                    className={stage.isActive ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-50' : 'text-muted-foreground'}
+                  >
+                    {stage.isActive ? 'Active' : 'Inactive'}
+                  </Badge>
                 </div>
-
-                <Badge
-                  variant={stage.isActive ? 'secondary' : 'outline'}
-                  className={stage.isActive ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-50' : 'text-muted-foreground'}
-                >
-                  {stage.isActive ? 'Active' : 'Inactive'}
-                </Badge>
 
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => handleSave(stage, draftName)}
                   disabled={isPending || !draftName.trim()}
-                  className="h-10 gap-2"
+                  className="h-10 gap-2 max-md:px-3"
+                  aria-label={t('admin.saveChanges')}
                 >
                   <Save className="h-4 w-4" />
-                  {t('admin.saveChanges')}
+                  <span className="md:hidden">{t('admin.save')}</span>
+                  <span className="hidden md:inline">{t('admin.saveChanges')}</span>
                 </Button>
 
                 <DropdownMenu>

@@ -48,10 +48,6 @@ export function EngineeringResolutionTrendChart({ data }: EngineeringResolutionT
     )
   }
 
-  // Sparse labels for long histories (monthly "all" ranges can span years);
-  // short daily/weekly ranges show every period label.
-  const labelInterval = data.length > 60 ? 6 : data.length > 14 ? 2 : 0
-
   return (
     <section aria-labelledby={headingId}>
       <h3 id={headingId} className="sr-only">
@@ -68,7 +64,8 @@ export function EngineeringResolutionTrendChart({ data }: EngineeringResolutionT
             tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
             tickLine={false}
             axisLine={false}
-            interval={labelInterval}
+            interval="preserveStartEnd"
+            minTickGap={12}
           />
           <YAxis
             tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}

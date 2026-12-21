@@ -100,30 +100,30 @@ export function SummaryCards({ summary, trends }: SummaryCardsProps) {
   ]
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       {metrics.map((metric) => {
         const Icon = metric.icon
         return (
           <div
             key={metric.titleKey}
-            className="relative overflow-hidden rounded-xl border bg-card p-4 shadow-sm transition-shadow hover:shadow-md"
+            className="relative overflow-hidden rounded-xl border bg-card p-3 shadow-sm transition-shadow hover:shadow-md sm:p-4"
           >
             {/* Top accent bar */}
             <div className={cn('absolute top-0 left-0 right-0 h-1', metric.accent)} />
 
-            <div className="flex items-start justify-between pt-1">
-              <div className="space-y-1">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1 pt-1 sm:flex sm:justify-between">
+              <div className="contents sm:block sm:space-y-1">
                 <p className="text-sm font-medium text-muted-foreground">{t(metric.titleKey)}</p>
-                <p className="text-2xl font-bold tracking-tight">{metric.formatted}</p>
+                <p className="col-span-2 row-start-2 text-xl font-bold tracking-tight sm:text-2xl">{metric.formatted}</p>
               </div>
-              <div className={cn('rounded-lg p-2', metric.iconBg)}>
+              <div className={cn('rounded-lg p-1 sm:p-2', metric.iconBg)}>
                 <Icon className={cn('h-5 w-5', metric.iconColor)} />
               </div>
             </div>
 
             {/* Trend indicator */}
             {trends && metric.trend !== undefined && (
-              <div className="mt-3 flex items-center gap-1.5">
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <TrendBadge value={metric.trend} invertColor={metric.invertTrend} />
                 <span className="text-xs text-muted-foreground">{t('analytics.prevPeriod')}</span>
               </div>

@@ -1,7 +1,7 @@
 'use client'
 
 import { ReactNode } from 'react'
-import { MoreVertical, ChevronRight, Mail, Building, Shield, Hash } from 'lucide-react'
+import { MoreVertical, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import {
   DropdownMenu,
@@ -80,15 +80,13 @@ export function AdminCard({
   const cardContent = (
     <>
       {/* Header: Title + Status/Actions */}
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-lg text-gray-900 truncate">{title}</h3>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="text-lg font-semibold text-gray-900 [overflow-wrap:anywhere] dark:text-gray-100">{title}</h3>
           {status && (
-            <div className="mt-1">
-              <Badge variant={status.variant || 'secondary'} className="text-xs">
-                {status.label}
-              </Badge>
-            </div>
+            <Badge variant={status.variant || 'secondary'} className="text-xs">
+              {status.label}
+            </Badge>
           )}
         </div>
 
@@ -96,7 +94,7 @@ export function AdminCard({
         {actions && actions.length > 0 ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
+              <Button variant="ghost" size="icon" className="-my-1.5 shrink-0">
                 <span className="sr-only">{t('admin.openMenu')}</span>
                 <MoreVertical className="h-4 w-4" />
               </Button>
@@ -142,19 +140,17 @@ export function AdminCard({
       )}
 
       {/* Details */}
-      <div className="space-y-2">
-        {details.map((detail, idx) => (
-          <div key={idx} className="flex items-start gap-2 text-base">
-            {detail.icon && (
-              <div className="flex-shrink-0 mt-0.5 text-gray-400">
-                {detail.icon}
-              </div>
-            )}
-            <span className="text-gray-500 flex-shrink-0">{detail.label}:</span>
-            <span className="text-gray-900 break-words">{detail.value}</span>
+      <dl className="space-y-2.5 [overflow-wrap:anywhere]">
+        {details.map((detail, idx) => detail.value == null || detail.value === '' ? null : (
+          <div key={idx}>
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {detail.icon}
+              {detail.label}
+            </dt>
+            <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">{detail.value}</dd>
           </div>
         ))}
-      </div>
+      </dl>
     </>
   )
 

@@ -77,7 +77,7 @@ function VolumeStrip({ data, t }: { data: StorageDashboardData; t: Translator })
   const showCapacity = shares.mode === 'capacity'
 
   return (
-    <section className="rounded-lg border bg-card p-6">
+    <section className="rounded-lg border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
@@ -163,7 +163,7 @@ function ShareBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
         <p className="font-medium">{label}</p>
         <p className="font-mono text-xs tabular-nums text-muted-foreground">
           {t('admin.fileShare', { size: formatStorageBytes(bytes), count, percent })}
@@ -207,7 +207,7 @@ export function StorageDashboard({ data, t }: { data: StorageDashboardData; t: T
 
       <StorageTrendChart points={data.trend} planEvents={data.planEvents} />
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label={t('admin.uploadsOnDisk')}
           value={data.uploadDirBytes == null ? '—' : formatStorageBytes(data.uploadDirBytes)}
@@ -240,8 +240,8 @@ export function StorageDashboard({ data, t }: { data: StorageDashboardData; t: T
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_1fr]">
-        <section className="rounded-lg border bg-card p-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <section className="rounded-lg border bg-card p-4 sm:p-6">
           <div className="flex items-center gap-2 text-muted-foreground">
             <FileStack className="h-4 w-4" />
             <h2 className="text-sm font-semibold text-foreground">{t('admin.whereFilesLive')}</h2>
@@ -274,7 +274,7 @@ export function StorageDashboard({ data, t }: { data: StorageDashboardData; t: T
           </div>
         </section>
 
-        <section className="rounded-lg border bg-card p-6">
+        <section className="min-w-0 rounded-lg border bg-card p-4 sm:p-6">
           <h2 className="text-sm font-semibold">{t('admin.largestFiles')}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {t('admin.largestFilesHelp')}
@@ -283,8 +283,8 @@ export function StorageDashboard({ data, t }: { data: StorageDashboardData; t: T
             <p className="mt-6 text-sm text-muted-foreground">{t('admin.noStoredFiles')}</p>
           ) : (
             <div className="mt-4">
-              <Table>
-                <TableHeader>
+              <Table className="max-md:block">
+                <TableHeader className="max-md:sr-only">
                   <TableRow>
                     <TableHead>{t('admin.file')}</TableHead>
                     <TableHead>{t('admin.fileKind')}</TableHead>
@@ -292,19 +292,22 @@ export function StorageDashboard({ data, t }: { data: StorageDashboardData; t: T
                     <TableHead className="text-right">{t('admin.added')}</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
+                <TableBody className="max-md:block">
                   {data.largestFiles.map((file) => (
-                    <TableRow key={file.id}>
-                      <TableCell className="max-w-[16rem] truncate font-medium">
+                    <TableRow
+                      key={file.id}
+                      className="max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-2 max-md:gap-y-1.5 max-md:py-3 max-md:[&>td]:p-0"
+                    >
+                      <TableCell className="font-medium max-md:w-full max-md:[overflow-wrap:anywhere] md:max-w-[16rem] md:truncate" title={file.fileName}>
                         {file.fileName}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="secondary">{t(OWNER_LABEL[file.owner])}</Badge>
+                        <Badge variant="secondary" className="max-md:px-2">{t(OWNER_LABEL[file.owner])}</Badge>
                       </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
+                      <TableCell className="whitespace-nowrap text-right font-mono tabular-nums max-md:text-xs">
                         {formatStorageBytes(file.fileSize)}
                       </TableCell>
-                      <TableCell className="text-right text-muted-foreground">
+                      <TableCell className="text-right text-muted-foreground max-md:ml-auto max-md:text-xs">
                         {file.createdAt.toLocaleDateString('en-US', {
                           month: '2-digit',
                           day: '2-digit',

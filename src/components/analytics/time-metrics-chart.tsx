@@ -79,7 +79,7 @@ export function TimeMetricsChart({ data }: TimeMetricsChartProps) {
         {stats.map((stat) => {
           const Icon = stat.icon
           return (
-            <div key={stat.labelKey} className="flex items-center gap-3 rounded-lg border p-3">
+            <div key={stat.labelKey} className="flex items-center gap-2 rounded-lg border p-2 max-sm:flex-col max-sm:items-start sm:gap-3 sm:p-3">
               <div className={cn('rounded-md p-1.5', stat.bg)}>
                 <Icon className={cn('h-4 w-4', stat.color)} />
               </div>

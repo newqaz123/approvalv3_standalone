@@ -1,5 +1,6 @@
 'use client'
 
+import type { CSSProperties } from 'react'
 import { useTranslations } from '@/lib/i18n/client'
 import { Check, X } from 'lucide-react'
 import type { WorkflowPipelineSegment } from '@/types/analytics'
@@ -80,7 +81,7 @@ function ExitChip({
 export function WorkflowPipelineExits({ view }: { view: WorkflowPipelineView }) {
   const t = useTranslations()
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <ExitChip stage={view.completed} tone="success" />
       <ExitChip stage={view.cancelled} tone="muted" />
       <span className="inline-flex h-[26px] items-center rounded-full bg-muted px-2.5 text-xs font-medium">
@@ -92,7 +93,7 @@ export function WorkflowPipelineExits({ view }: { view: WorkflowPipelineView }) 
 
 function stageBarClass(stage: PipelineStageView) {
   return cn(
-    'flex h-8 w-full items-center justify-center rounded-lg text-xs font-semibold tabular-nums',
+    'flex h-8 w-[var(--stage-width)] min-w-10 items-center justify-center rounded-lg text-xs font-semibold tabular-nums sm:w-full',
     stage.count === 0
       ? 'border border-dashed border-border bg-muted/40 text-muted-foreground'
       : cn(PIPELINE_STAGE_COLORS[stage.step] ?? 'bg-blue-500', 'text-white'),
@@ -111,17 +112,20 @@ export function WorkflowPipelineChart({ data }: WorkflowPipelineChartProps) {
 
   const view = buildWorkflowPipelineView(data)
   const lastIndex = view.inFlight.length - 1
+  const peakCount = Math.max(...view.inFlight.map(stage => stage.count))
 
   return (
     <div>
-      <div className="flex w-full gap-1 overflow-visible">
+      <div className="grid gap-2 sm:flex sm:gap-1">
         {view.inFlight.map((stage, index) => (
           <div
             key={stage.step}
-            className="relative flex min-w-0 flex-col"
+            className="grid grid-cols-[5rem_minmax(0,1fr)] items-center sm:flex sm:min-w-[4.5rem] sm:basis-0 sm:flex-col"
             style={{
-              flex: stage.count > 0 ? `${stage.flexGrow} 1 0` : '0 0 36px',
-            }}
+              // Phones compare bars vertically. Wider screens share one strip.
+              '--stage-width': peakCount ? `${(stage.count / peakCount) * 100}%` : '100%',
+              flexGrow: stage.flexGrow,
+            } as CSSProperties}
           >
             <HoverCard openDelay={150} closeDelay={80}>
               <HoverCardTrigger asChild>
@@ -141,7 +145,7 @@ export function WorkflowPipelineChart({ data }: WorkflowPipelineChartProps) {
                 <RequestList stage={stage} />
               </HoverCardContent>
             </HoverCard>
-            <span className="mt-2 text-center text-xs font-medium leading-tight">{stage.shortLabel}</span>
+            <span className="text-xs font-medium leading-tight max-sm:order-first sm:mt-2 sm:text-center">{stage.shortLabel}</span>
           </div>
         ))}
       </div>

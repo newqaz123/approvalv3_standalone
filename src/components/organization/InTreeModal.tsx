@@ -112,7 +112,7 @@ export function InTreeModal({
         aria-labelledby={headingId}
         aria-label={headingId ? undefined : ariaLabel}
         tabIndex={-1}
-        className={`relative my-4 flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-xl sm:my-6 ${className}`}
+        className={`relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-xl sm:my-6 ${className}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div

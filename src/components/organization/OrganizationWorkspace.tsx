@@ -190,7 +190,7 @@ export function OrganizationWorkspace({ snapshot }: { snapshot: WorkspaceSnapsho
         testId="organization-manage-drawer"
         title={manageTitle}
         titleId="organization-manage-title"
-        overlayZ="z-40"
+        overlayZ="z-50 lg:z-40"
         className="organization-manage-drawer max-w-[800px]"
       >
       {unassignedPanelOpen ? (

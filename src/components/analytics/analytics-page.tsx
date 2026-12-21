@@ -70,8 +70,8 @@ function SectionCard({
   className?: string
 }) {
   return (
-    <div className={cn('rounded-xl border bg-card shadow-sm', className)}>
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-5 py-3.5">
+    <div className={cn('min-w-0 rounded-xl border bg-card shadow-sm', className)}>
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3.5 sm:px-5">
         <div className="flex min-w-0 items-start gap-2">
           <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
@@ -83,7 +83,7 @@ function SectionCard({
         </div>
         {actions}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </div>
   )
 }

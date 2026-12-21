@@ -16,7 +16,7 @@ export default async function AdminSubTaskStagesPage() {
   const subTaskStages = await getSubTaskStagesForAdmin()
 
   return (
-    <div className="space-y-6 p-8">
+    <div className="space-y-6 md:p-8">
       <div className="flex flex-col gap-3">
         <Button asChild variant="ghost" className="w-fit gap-2 px-0">
           <Link href="/admin">
@@ -25,8 +25,8 @@ export default async function AdminSubTaskStagesPage() {
           </Link>
         </Button>
         <div>
-          <h1 className="text-3xl font-bold">{t('admin.stagesTitle')}</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="text-2xl font-bold sm:text-3xl">{t('admin.stagesTitle')}</h1>
+          <p className="mt-2 text-sm text-muted-foreground sm:text-base">
             {t('admin.stagesDescription')}
           </p>
         </div>

@@ -26,7 +26,7 @@ export function OrganizationTabs({ active }: { active: OrganizationTabKey }) {
     <nav
       data-testid="organization-tabs"
       aria-label={t('admin.organizationCanvases')}
-      className="organization-tabs flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1"
+      className="organization-tabs flex items-center gap-1 rounded-lg bg-muted p-1 sm:flex-wrap"
     >
       {TABS.map((tab) => {
         const isActive = tab.key === active
@@ -37,7 +37,7 @@ export function OrganizationTabs({ active }: { active: OrganizationTabKey }) {
             data-testid={tab.testId}
             aria-current={isActive ? 'page' : undefined}
             data-active={isActive ? 'true' : undefined}
-            className={`inline-flex min-h-8 items-center rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+            className={`inline-flex min-h-8 items-center rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 max-sm:min-h-11 max-sm:flex-auto max-sm:justify-center max-sm:px-1 max-sm:text-center max-[380px]:text-xs ${
               isActive
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'

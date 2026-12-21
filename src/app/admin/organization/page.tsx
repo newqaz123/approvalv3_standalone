@@ -40,14 +40,14 @@ export default async function OrganizationPage({
     : null
 
   return (
-    <div className="w-full space-y-8 py-8">
+    <div className="w-full space-y-4 sm:space-y-8 sm:py-8">
       <div>
         <BackButton />
-        <h1 className="flex items-center gap-2 text-3xl font-bold">
-          <Network className="h-8 w-8 text-muted-foreground" />
+        <h1 className="flex items-center gap-2 text-2xl font-bold sm:text-3xl">
+          <Network className="h-6 w-6 shrink-0 text-muted-foreground sm:h-8 sm:w-8" />
           {t('admin.organizationTitle')}
         </h1>
-        <p className="mt-2 text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground sm:text-base">
           {t('admin.organizationDescription')}
         </p>
       </div>

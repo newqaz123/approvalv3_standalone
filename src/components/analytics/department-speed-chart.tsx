@@ -45,7 +45,7 @@ export function DepartmentSpeedChart({ data }: DepartmentSpeedChartProps) {
   return (
     <div className="space-y-4">
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-4 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
         {STEP_CONFIG.map((step) => (
           <span key={step.key} className="flex items-center gap-1.5">
             <span className={cn('inline-block h-2.5 w-2.5 rounded-sm', step.dotColor)} />
@@ -71,7 +71,7 @@ export function DepartmentSpeedChart({ data }: DepartmentSpeedChartProps) {
           return (
             <div key={dept.name} className="group">
               {/* Lane row */}
-              <div className="flex items-center gap-3">
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[auto_7rem_minmax(0,1fr)_4rem]">
                 {/* Position */}
                 <div
                   className={cn(
@@ -85,12 +85,12 @@ export function DepartmentSpeedChart({ data }: DepartmentSpeedChartProps) {
                 </div>
 
                 {/* Department name */}
-                <span className="w-28 shrink-0 truncate text-sm font-medium" title={departmentName}>
+                <span className="text-sm font-medium [overflow-wrap:anywhere] sm:truncate" title={departmentName}>
                   {departmentName}
                 </span>
 
                 {/* Stacked track bar */}
-                <div className="relative flex-1 h-7 rounded-full bg-muted/40 overflow-hidden">
+                <div className="relative h-5 overflow-hidden rounded-full bg-muted/40 max-sm:col-span-full max-sm:row-start-2 sm:h-7">
                   {/* Grid lines */}
                   {[25, 50, 75].map((pct) => (
                     <div
@@ -121,7 +121,7 @@ export function DepartmentSpeedChart({ data }: DepartmentSpeedChartProps) {
                 </div>
 
                 {/* Total time label */}
-                <div className="w-16 shrink-0 text-right">
+                <div className="text-right">
                   <span className="text-sm font-semibold tabular-nums">
                     {formatDuration(dept.avgHours, t)}
                   </span>
@@ -129,7 +129,7 @@ export function DepartmentSpeedChart({ data }: DepartmentSpeedChartProps) {
               </div>
 
               {/* Step detail on hover */}
-              <div className="hidden group-hover:flex items-center gap-3 pl-[164px] pr-[76px] mt-1 text-[11px]">
+              <div className="mt-1 hidden flex-wrap items-center gap-x-3 gap-y-1 text-[11px] group-hover:flex sm:pl-[160px] sm:pr-[76px]">
                 {stepSegments.map((seg) => (
                   <span key={seg.key} className={cn('flex items-center gap-1', seg.textColor)}>
                     <span className={cn('h-1.5 w-1.5 rounded-full', seg.dotColor)} />
@@ -144,15 +144,12 @@ export function DepartmentSpeedChart({ data }: DepartmentSpeedChartProps) {
       </div>
 
       {/* Scale */}
-      <div className="flex items-center gap-3 pl-[164px]">
-        <div className="flex-1 flex justify-between text-[10px] text-muted-foreground">
-          <span>0</span>
-          <span>{formatDuration(maxHours * 0.25, t)}</span>
-          <span>{formatDuration(maxHours * 0.5, t)}</span>
-          <span>{formatDuration(maxHours * 0.75, t)}</span>
-          <span>{formatDuration(maxHours, t)}</span>
-        </div>
-        <div className="w-16" />
+      <div className="flex justify-between whitespace-nowrap text-[11px] tabular-nums text-muted-foreground sm:pl-[160px] sm:pr-[76px]">
+        <span>0</span>
+        <span className="hidden sm:inline">{formatDuration(maxHours * 0.25, t)}</span>
+        <span>{formatDuration(maxHours * 0.5, t)}</span>
+        <span className="hidden sm:inline">{formatDuration(maxHours * 0.75, t)}</span>
+        <span>{formatDuration(maxHours, t)}</span>
       </div>
     </div>
   )

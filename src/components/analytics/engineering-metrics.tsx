@@ -61,7 +61,7 @@ export function EngineeringMetricsPanel({ data }: EngineeringMetricsProps) {
   return (
     <div className="space-y-5">
       {/* Summary counters */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-4">
         <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2">
           <Wrench className="h-4 w-4 text-emerald-600" />
           <span className="text-sm font-semibold text-emerald-700">{data.completedCount}</span>
@@ -83,7 +83,7 @@ export function EngineeringMetricsPanel({ data }: EngineeringMetricsProps) {
             {stats.map((stat) => {
               const Icon = stat.icon
               return (
-                <div key={stat.labelKey} className="flex items-center gap-3 rounded-lg border p-3">
+                <div key={stat.labelKey} className="flex items-center gap-2 rounded-lg border p-2 max-sm:flex-col max-sm:items-start sm:gap-3 sm:p-3">
                   <div className={cn('rounded-md p-1.5', stat.bg)}>
                     <Icon className={cn('h-4 w-4', stat.color)} />
                   </div>

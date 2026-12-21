@@ -37,6 +37,19 @@ interface Request {
   createdAt: string
 }
 
+function RequestSummary({ request, showStatus = false }: { request: Request; showStatus?: boolean }) {
+  return (
+    <span className="min-w-0 text-left font-normal [overflow-wrap:anywhere]">
+      <span className="block font-medium">{request.title}</span>
+      <span className="mt-1 block text-xs text-muted-foreground">ID: {request.id}</span>
+      <span className="text-sm text-muted-foreground">
+        {[request.department?.name, request.requester?.name].filter(Boolean).join(' · ')}
+        {showStatus && <span className="block">{request.status}</span>}
+      </span>
+    </span>
+  )
+}
+
 export function RequestExportCard() {
   const t = useTranslations()
   const [selectedRequest, setSelectedRequest] = useState<Request | null>(null)
@@ -86,57 +99,50 @@ export function RequestExportCard() {
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="min-w-0">
+      <CardHeader className="max-sm:p-4">
         <CardTitle>{t('admin.exportByRequest')}</CardTitle>
         <CardDescription>
           {t('admin.exportByRequestHelp')}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 max-sm:px-4 max-sm:pb-4">
         <div className="space-y-2">
           <Label htmlFor="requestSearch">{t('admin.searchRequest')}</Label>
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
               <Button
+                id="requestSearch"
                 variant="outline"
                 role="combobox"
                 aria-expanded={open}
-                className="w-full justify-between h-auto p-3"
+                className="h-auto w-full justify-start whitespace-normal p-3 text-left"
               >
                 {selectedRequest ? (
-                  <div className="flex flex-col items-start">
-                    <span className="font-medium">{selectedRequest.title}</span>
-                    <div className="flex gap-2 text-sm text-muted-foreground mt-1">
-                      <span>ID: {selectedRequest.id}</span>
-                      {selectedRequest.department?.name && (
-                        <span>• {selectedRequest.department.name}</span>
-                      )}
-                      {selectedRequest.requester?.name && (
-                        <span>• {selectedRequest.requester.name}</span>
-                      )}
-                    </div>
-                  </div>
+                  <RequestSummary request={selectedRequest} />
                 ) : (
-                  <div className="flex items-center text-muted-foreground">
+                  <span className="flex items-center text-muted-foreground">
                     <Search className="mr-2 h-4 w-4" />
                     {t('admin.searchRequestTrigger')}
-                  </div>
+                  </span>
                 )}
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-full p-0" align="start" onPointerDownOutside={(e) => {
-    // Prevent closing when clicking inside the command input
-    if (e.target && (e.target as HTMLElement).closest('[cmdk-input]')) {
-      e.preventDefault()
-    }
-  }}>
+            <PopoverContent
+              className="w-[var(--radix-popover-trigger-width)] max-w-[var(--radix-popover-content-available-width)] p-0"
+              align="start"
+              onPointerDownOutside={(e) => {
+                if (e.target instanceof Element && e.target.closest('[cmdk-input]')) {
+                  e.preventDefault()
+                }
+              }}
+            >
               <Command shouldFilter={false}>
                 <CommandInput
                   placeholder={t('admin.searchRequestInput')}
                   value={searchQuery}
                   onValueChange={setSearchQuery}
-                  className="border-0 focus:ring-0"
+                  className="min-w-0 border-0 text-base focus:ring-0 md:text-sm"
                 />
                 <CommandList>
                   {isLoading ? (
@@ -153,29 +159,10 @@ export function RequestExportCard() {
                         <CommandItem
                           key={request.id}
                           onSelect={() => handleSelectRequest(request)}
-                          className="p-3 cursor-pointer"
+                          className="cursor-pointer items-start p-3"
                         >
-                          <div className="flex flex-col items-start w-full">
-                            <div className="flex items-center w-full">
-                              <Check
-                                className={cn(
-                                  "mr-2 h-4 w-4",
-                                  selectedRequest?.id === request.id ? "opacity-100" : "opacity-0"
-                                )}
-                              />
-                              <span className="font-medium">{request.title}</span>
-                            </div>
-                            <div className="flex gap-2 text-sm text-muted-foreground ml-6 mt-1">
-                              <span>ID: {request.id}</span>
-                              {request.department?.name && (
-                                <span>• {request.department.name}</span>
-                              )}
-                              {request.requester?.name && (
-                                <span>• {request.requester.name}</span>
-                              )}
-                              <span>• {request.status}</span>
-                            </div>
-                          </div>
+                          <Check className={cn("mt-0.5 h-4 w-4", selectedRequest?.id !== request.id && "invisible")} />
+                          <RequestSummary request={request} showStatus />
                         </CommandItem>
                       ))}
                     </CommandGroup>
@@ -187,7 +174,7 @@ export function RequestExportCard() {
         </div>
         
         {selectedRequest && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <AuditExportButton
               requestId={selectedRequest.id}
               disabled={false}

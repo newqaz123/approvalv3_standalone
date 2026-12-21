@@ -233,12 +233,12 @@ function TeamGroup({
               key={assignment.id}
               data-testid={`team-member-${assignment.userId}`}
               title={label}
-              className="inline-flex max-w-full flex-nowrap items-center gap-1 rounded-md border bg-background px-2 py-0.5 text-xs"
+              className="inline-flex max-w-full flex-nowrap items-center gap-1 rounded-md border bg-background px-2 py-0.5 text-xs max-sm:flex-wrap"
             >
               <span className="min-w-0 truncate">{personShortName(user.name)}</span>
               <span
                 data-testid={`team-member-position-${assignment.userId}`}
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-3 ${positionBadgeClasses(position.name)}`}
+                className={`max-w-full shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-3 ${positionBadgeClasses(position.name)}`}
               >
                 {position.name}
               </span>
@@ -278,13 +278,11 @@ function PersonChip({
       data-testid={`person-chip-${assignment.userId}`}
       className={`${manager ? 'organization-manager-person' : 'organization-staff-person'} min-w-0 space-y-2`}
     >
-      {/* One row, never a wrapped chip: name (with initials) on the left,
-          position badge pinned right. The manager/staff marker class stays on
-          the wrapper div only — tests count exactly one per row. */}
+      {/* Let long position badges use a second line in narrow branches. */}
       <button
         type="button"
         title={label}
-        className={`flex w-full max-w-full flex-nowrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-secondary text-left text-sm shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${manager ? 'min-h-10 px-2.5 py-1.5' : 'min-h-8 px-2 py-1'}`}
+        className={`flex w-full max-w-full flex-nowrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-secondary text-left text-sm shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-wrap max-sm:gap-y-1 ${manager ? 'min-h-10 px-2.5 py-1.5' : 'min-h-8 px-2 py-1'}`}
         onClick={(event) => {
           event.stopPropagation()
           onSelectPerson?.(assignment.id)
@@ -403,7 +401,7 @@ export function TreeNodeRow({
           {hasBranchContent ? (
             <UnitBranchToggle unit={unit} expanded={expanded} onToggle={() => setExpanded((value) => !value)} />
           ) : (
-            <span aria-hidden="true" className="inline-block h-8 w-8 shrink-0" />
+            <span aria-hidden="true" className="inline-block h-8 w-8 shrink-0 max-[640px]:hidden" />
           )}
           <span
             data-testid={`unit-icon-${unit.id}`}
@@ -425,13 +423,13 @@ export function TreeNodeRow({
               }}
             />
           </span>
-          <ExceptionBranchBadges
-            snapshot={snapshot}
-            unitId={unit.id}
-            unitName={unit.name}
-          />
-          {unit.shareRequests || unit.canWorkOnSolutions ? (
-            <span className="organization-unit-flags inline-flex shrink-0 items-center gap-1">
+          <span className="organization-unit-flags inline-flex shrink-0 items-center gap-1 empty:hidden">
+            <ExceptionBranchBadges
+              snapshot={snapshot}
+              unitId={unit.id}
+              unitName={unit.name}
+            />
+            {unit.shareRequests || unit.canWorkOnSolutions ? (
               <TooltipProvider delayDuration={200}>
                 {unit.shareRequests ? (
                   <UnitFlagIcon testId={`sharing-badge-${unit.id}`} label={t('admin.requestSharing')} tone={SHARING_FLAG_ON_CLASSES}>
@@ -444,8 +442,8 @@ export function TreeNodeRow({
                   </UnitFlagIcon>
                 ) : null}
               </TooltipProvider>
-            </span>
-          ) : null}
+            ) : null}
+          </span>
           {/* Permanently reserved in-flow action area (md+ fine pointer): the
               strip always owns this space, so revealing it via
               visibility/opacity can never shift geometry. */}

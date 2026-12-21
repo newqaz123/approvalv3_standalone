@@ -79,7 +79,7 @@ export function StorageTrendChart({
   }
 
   return (
-    <section className="rounded-lg border bg-card p-6" aria-labelledby={headingId}>
+    <section className="rounded-lg border bg-card p-4 sm:p-6" aria-labelledby={headingId}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id={headingId} className="text-sm font-semibold">
@@ -108,7 +108,7 @@ export function StorageTrendChart({
                 tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
-                interval={points.length > 18 ? 2 : 0}
+                interval="preserveStartEnd"
               />
               <YAxis
                 tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
@@ -193,7 +193,7 @@ export function StorageTrendChart({
         </div>
       )}
 
-      <form onSubmit={handleCreate} className="mt-6 grid gap-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
+      <form onSubmit={handleCreate} className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end">
         <div className="space-y-1.5">
           <Label htmlFor="plan-label">{t('admin.planLabel')}</Label>
           <Input
@@ -210,6 +210,7 @@ export function StorageTrendChart({
           <Input
             id="plan-date"
             type="date"
+            className="appearance-none"
             value={plannedDate}
             onChange={(event) => setPlannedDate(event.target.value)}
             required
@@ -226,7 +227,7 @@ export function StorageTrendChart({
             const estimated = estimateBytesAtMonth(points, event.month)
             return (
               <li key={event.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                <div>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <p className="font-medium">{event.label}</p>
                   <p className="font-mono text-xs tabular-nums text-muted-foreground">
                     {event.plannedDate}

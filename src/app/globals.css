@@ -859,9 +859,8 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   max-width: 100%;
   min-width: 0;
 }
-/* The unit title stays on ONE line: it never wraps and never breaks mid-word
-   ("Engineeri ng"); overflow ends in an ellipsis and the full unit name
-   remains on the header tooltip. */
+/* Desktop titles stay on one line with the full name in the tooltip.
+   Touch layouts below let the title wrap. */
 .organization-unit-name [data-testid="inline-name-edit"] > span {
   min-width: 0;
   max-width: 100%;
@@ -950,11 +949,7 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   left: 0.5rem;
   height: 2px;
   background: var(--organization-flowchart-line);
-  /* Desktop rail is owned by the per-child half-segments below, which span
-     EXACTLY first-child center → last-child center. This group-wide line
-     spans the whole (possibly min-width:100%) group box and dangled past the
-     outer siblings, so it is desktop-off and only re-enabled for the wrapped
-     mobile stack in the max-width: 640px media query. */
+  /* Each child draws its own section of the rail. */
   display: none;
 }
 .organization-unit-children:has(> .organization-unit-child:only-child)::after {
@@ -1028,8 +1023,17 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   scrollbar-width: thin;
 }
 @media (max-width: 640px) {
+  /* The sizer changes with zoom. Resolve the unscaled tree against the frame
+     instead, so inline-size containment on the cards cannot collapse it. */
+  .organization-flowchart-zoom-frame {
+    container-type: inline-size;
+  }
+  .organization-flowchart-zoom-canvas {
+    width: 100cqw;
+  }
   .organization-flowchart {
-    overflow-x: hidden;
+    padding: 0.75rem 0.25rem 1.5rem;
+    overflow-wrap: anywhere;
   }
   .organization-unit-node {
     width: 100%;
@@ -1038,24 +1042,76 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
     width: 100%;
     max-width: none;
   }
-  .organization-unit-children {
+  .organization-unit-header {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    gap: 0 0.25rem;
+    padding: 0.25rem;
+  }
+  .organization-unit-header > button + .organization-unit-icon {
+    display: none;
+  }
+  .organization-unit-icon {
+    justify-self: center;
+  }
+  .organization-unit-header > button,
+  .organization-unit-header-overflow > button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .organization-unit-name {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  .organization-unit-name [data-testid="inline-name-edit"] > span {
+    white-space: normal;
+  }
+  .organization-unit-header-overflow {
+    grid-area: 1 / 3;
+  }
+  .organization-unit-flags {
+    grid-column: 2 / -1;
     flex-wrap: wrap;
+    padding-bottom: 0.5rem;
+  }
+  .organization-person-position-badge {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  /* Draw one branch down the left edge of each group. A sibling continues
+     the vertical line past its subtree, the final child ends at the elbow. */
+  .organization-flowchart .organization-unit-children {
+    flex-wrap: wrap;
+    gap: 0;
     width: 100%;
+    margin-top: 0;
+    padding: 0;
   }
-  /* Wrapped mobile stack keeps the historical group-wide top rail; the
-     per-child half-segments are desktop-only and would paint stray
-     horizontal arms next to stacked full-width cards. */
-  .organization-unit-children::after {
-    display: block;
-  }
-  .organization-unit-child:not(:first-child)::before,
-  .organization-unit-child:not(:last-child)::after {
+  .organization-unit-children::before,
+  .organization-unit-child:not(:first-child)::before {
     display: none;
   }
   .organization-unit-child {
-    min-width: 100%;
-    max-width: 100%;
+    min-width: 0;
     width: 100%;
     flex: 1 1 100%;
+    padding: 0.75rem 0 0 1rem;
+  }
+  .organization-unit-child > .organization-flowchart-connector {
+    top: 0;
+    left: 0.5rem;
+    width: 0.5rem;
+    height: 2.5rem;
+    transform: none;
+    background: none;
+    border: solid var(--organization-flowchart-line);
+    border-width: 0 0 2px 2px;
+  }
+  .organization-unit-child:not(:last-child)::after {
+    top: 2.5rem;
+    left: 0.5rem;
+    width: 2px;
+    height: calc(100% - 2.5rem);
   }
 }
