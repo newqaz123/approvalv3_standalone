@@ -234,7 +234,7 @@ export function CompletedSolutionModal({
 			/>
 
 				{/* Scrollable Content */}
-				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 max-h-[calc(92svh-140px)] pointer-fine:max-h-[calc(90vh-140px)]">
+				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 pointer-fine:max-h-[calc(90vh-140px)]">
 					{/* Completed Banner - Sent to Requester */}
 					<div className="bg-purple-50 dark:bg-purple-900/10 rounded-xl p-4 border border-purple-200 dark:border-purple-800/30">
 						<div className="flex items-start gap-3">

@@ -137,9 +137,9 @@ export function FilePreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideClose
-        className="max-w-5xl gap-0 overflow-hidden p-0 grid-rows-[auto_minmax(0,1fr)] pointer-coarse:h-[92svh] pointer-fine:h-[88vh] pointer-fine:max-h-[88vh]"
+        className="max-w-5xl gap-0 overflow-hidden p-0 grid-rows-[auto_minmax(0,1fr)] pointer-coarse:h-full pointer-fine:h-[88vh] pointer-fine:max-h-[88vh]"
       >
-        <DialogHeader className="flex flex-row items-center gap-3 space-y-0 border-b px-3.5 pb-2 pt-7 text-left shrink-0 pointer-fine:pt-3">
+        <DialogHeader className="flex flex-row items-center gap-3 space-y-0 border-b px-3.5 pb-2 pt-1 text-left shrink-0 pointer-fine:pt-3">
           <div
             className={cn(
               'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[9.5px] font-bold tracking-wider',
@@ -175,7 +175,7 @@ export function FilePreviewDialog({
           </DialogClose>
         </DialogHeader>
 
-        <div className="min-h-0 overflow-auto bg-slate-100">
+        <div className="min-h-0 flex-1 overflow-auto bg-slate-100">
           {renderPreviewContent(
             t,
             previewKind,

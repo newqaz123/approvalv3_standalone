@@ -738,6 +738,36 @@
   overflow-wrap: break-word;
 }
 
+/* The shared dialogs and the dashboard drawer have the same two positions.
+ * Keep short prompts content-sized until pulled up. Leave a small strip of
+ * backdrop available above an expanded sheet, clear of the safe area. */
+@media (pointer: coarse) {
+  [role="dialog"][data-bottom-sheet] {
+    --sheet-rest-height: clamp(70svh, 26rem, 82svh);
+    /* A narrower backdrop can redirect a touch to the nearby handle. */
+    --sheet-top-gap: clamp(24px, 7svh, 44px);
+    --sheet-full-height: calc(100svh - max(var(--sheet-top-gap), env(safe-area-inset-top, 0px)));
+    max-width: none;
+    min-height: min(var(--sheet-height, 0px), var(--sheet-full-height));
+    max-height: min(var(--sheet-height, var(--sheet-rest-height)), var(--sheet-full-height));
+    transition: min-height 200ms ease-out, max-height 200ms ease-out, translate 200ms ease-out;
+  }
+
+  [data-bottom-sheet][data-expanded] {
+    --sheet-height: var(--sheet-full-height);
+  }
+
+  [data-bottom-sheet][data-dragging] {
+    transition: none;
+  }
+}
+
+@media (pointer: coarse) and (prefers-reduced-motion: reduce) {
+  [role="dialog"][data-bottom-sheet] {
+    transition: none;
+  }
+}
+
 .date-filter-field {
   overflow: hidden;
   clip-path: inset(0);

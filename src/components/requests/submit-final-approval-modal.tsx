@@ -479,7 +479,7 @@ export function SubmitFinalApprovalModal({
 			/>
 
 				{/* Scrollable Content */}
-				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 max-h-[calc(92svh-180px)] pointer-fine:max-h-[calc(90vh-180px)]">
+				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 pointer-fine:max-h-[calc(90vh-180px)]">
 					{/* Solution Section */}
 					<section className="bg-amber-50/60 dark:bg-amber-900/10 rounded-xl p-5 border border-amber-200/60 dark:border-amber-800/30">
 						<div className="flex justify-between items-start mb-3">

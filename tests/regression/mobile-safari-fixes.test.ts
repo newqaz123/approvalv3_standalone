@@ -1,11 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createElement, type PointerEvent } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { useSheetDrag } from "../../src/hooks/use-sheet-drag";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
 describe("mobile Safari dialog sheet", () => {
-	it("renders DialogContent as a bottom sheet on phones and centers it from sm up", () => {
+	it("renders a bottom sheet on touch devices and centers dialogs on mouse devices", () => {
 		const dialog = read("src/components/ui/dialog.tsx");
 
 		// Phone: full-width bottom sheet capped at the SMALL viewport height.
@@ -49,10 +52,6 @@ describe("mobile Safari dialog sheet", () => {
 		// Same tailwind-merge trap for pointer-fine variants.
 		assert.doesNotMatch(base, /pointer-fine:max-w-/);
 		assert.doesNotMatch(base, /pointer-fine:max-h-/);
-		// Individual modal callers still pass desktop vh caps. On touch devices
-		// the shared sheet cap must win so iOS cannot place the header behind
-		// Safari's toolbar.
-		assert.match(base, /pointer-coarse:max-h-\[92svh\]/);
 	});
 
 	it("adds a mobile-only drag handle to the sheet", () => {
@@ -64,7 +63,9 @@ describe("mobile Safari dialog sheet", () => {
 			dialog,
 			/z-30[^"“]*pointer-fine:hidden|pointer-fine:hidden[^"“]*z-30/,
 		);
-		assert.match(dialog, /pointer-events-auto/);
+		assert.match(dialog, /sticky top-0/);
+		assert.match(dialog, /h-11 w-28 touch-none/);
+		assert.match(dialog, /pointer-events-none h-1\.5 w-10/);
 		assert.match(dialog, /bg-slate-300/);
 		assert.match(dialog, /rounded-full/);
 		assert.doesNotMatch(dialog, /muted-foreground\/30/);
@@ -73,36 +74,33 @@ describe("mobile Safari dialog sheet", () => {
 		assert.doesNotMatch(dialog, /sm:hidden/);
 	});
 
-	it("only closes the sheet when the handle is swiped down", () => {
+	it("routes handle dismissal through Radix even when the dialog supplies its own close button", () => {
 		const dialog = read("src/components/ui/dialog.tsx");
 
-		// Gesture capture: the swipe must not be eaten by content scrolling.
-		assert.match(dialog, /touch-none/);
-		assert.match(dialog, /onTouchStart/);
-		assert.match(dialog, /onTouchMove/);
-		assert.match(dialog, /onTouchEnd/);
-		assert.match(dialog, /touchMovedRef/);
-		assert.match(dialog, /touchMovedRef\.current/);
-		assert.match(dialog, /clientY - start > 60/);
-		// Tap must NOT close — only a downward drag does. A click handler fires
-		// on every touch release, which made a mere touch dismiss the sheet.
-		assert.doesNotMatch(dialog, /onClick=\{closeSheet\}/);
-
-		// Programmatic close needs a bridge from Dialog root's onOpenChange.
-		assert.match(dialog, /DialogCloseContext/);
-		assert.match(dialog, /props\.onOpenChange\?\.\(false\)/);
+		assert.match(dialog, /useSheetDrag\(onDismiss\)/);
+		assert.match(dialog, /<DialogSheetHandle onDismiss=\{\(\) => closeRef\.current\?\.click\(\)\}/);
+		assert.match(dialog, /<DialogPrimitive\.Close\s+ref=\{closeRef\}\s+hidden=\{hideClose\}/);
+		assert.match(dialog, /pointer-coarse:flex pointer-coarse:flex-col/);
 	});
 
 	it("uses Vaul's handle-only drag contract for the live follow-up drawer", () => {
 		const followUp = read("src/components/dashboard/follow-up-dashboard.tsx");
 		assert.match(followUp, /<Drawer\.Root\s+handleOnly/);
-		assert.match(followUp, /<Drawer\.Handle/);
+		assert.match(followUp, /useSheetDrag\(onDismiss\)/);
+		assert.match(followUp, /<Drawer\.Handle\s+preventCycle\s+\{\.\.\.drag\}/);
 	});
 
-	it("keeps every mobile sheet at stable svh height so iOS toolbar changes never resize it", () => {
+	it("uses the same stable resting and expanded heights for both sheet implementations", () => {
 		const followUp = read("src/components/dashboard/follow-up-dashboard.tsx");
+		const dialog = read("src/components/ui/dialog.tsx");
+		const css = read("src/app/globals.css");
 
-		assert.match(followUp, /h-\[88svh\]/);
+		assert.match(dialog, /<DialogPrimitive\.Content\s+data-bottom-sheet/);
+		assert.match(followUp, /<Drawer\.Content\s+data-bottom-sheet/);
+		assert.match(css, /@media \(pointer: coarse\)\s*\{\s*\[role="dialog"\]\[data-bottom-sheet\]/);
+		assert.match(css, /--sheet-rest-height: clamp\(70svh, 26rem, 82svh\)/);
+		assert.match(css, /--sheet-full-height: calc\(100svh - .*safe-area-inset-top/);
+		assert.match(css, /\[data-bottom-sheet\]\[data-expanded\]\s*\{\s*--sheet-height: var\(--sheet-full-height\)/);
 		assert.doesNotMatch(followUp, /dvh/);
 
 		// Mounting is JS-gated on pointer type so the Vaul sheet and the desktop
@@ -129,6 +127,106 @@ describe("mobile Safari dialog sheet", () => {
 	});
 });
 
+describe("bottom sheet drag gestures", () => {
+	function setup() {
+		let dismissals = 0;
+		let captured: number | undefined;
+		const sheet = {
+			dataset: {} as Record<string, string>,
+			getBoundingClientRect: () => ({ height: 460 }),
+			style: {
+				translate: "",
+				properties: new Map<string, string>(),
+				setProperty(key: string, value: string) { this.properties.set(key, value); },
+				removeProperty(key: string) {
+					if (key === "translate") this.translate = "";
+					this.properties.delete(key);
+				},
+			},
+		};
+		const handle = {
+			closest: () => sheet,
+			ownerDocument: new EventTarget(),
+			setPointerCapture: (id: number) => { captured = id; },
+		};
+		function pointer(type: string, dy = 0, dx = 0, pointerId = 1) {
+			return {
+				type, pointerId, isPrimary: pointerId === 1, button: 0,
+				currentTarget: handle, clientX: 150 + dx, clientY: 100 + dy,
+			} as unknown as PointerEvent<HTMLDivElement>;
+		}
+		let drag!: ReturnType<typeof useSheetDrag>;
+		function Handle() {
+			drag = useSheetDrag(() => { dismissals++; });
+			return null;
+		}
+		renderToStaticMarkup(createElement(Handle));
+		drag.onPointerDown(pointer("pointerdown"));
+		assert.equal(captured, 1);
+		function move(dy: number, dx = 0, pointerId = 1) {
+			// A single move delivered outside the handle must work in WebKit.
+			handle.ownerDocument.dispatchEvent(Object.assign(new Event("pointermove"), {
+				pointerId, clientX: 150 + dx, clientY: 100 + dy,
+			}));
+		}
+		return { drag, pointer, move, sheet, dismissals: () => dismissals };
+	}
+
+	it("grows from the bottom, stays expanded, and closes on one downward drag", () => {
+		const { drag, pointer, move, sheet, dismissals } = setup();
+		move(-70);
+		assert.equal(sheet.style.properties.get("--sheet-height"), "530px");
+		assert.equal(sheet.style.translate, "0 0px");
+		drag.onPointerUp(pointer("pointerup", -70));
+		assert.equal(sheet.dataset.expanded, "");
+		assert.equal(sheet.style.properties.size, 0);
+		assert.equal(dismissals(), 0);
+		drag.onPointerDown(pointer("pointerdown"));
+		move(80);
+		drag.onPointerUp(pointer("pointerup", 80));
+		assert.equal(dismissals(), 1);
+	});
+
+	it("follows the captured finger and resets even when dismissal is blocked", () => {
+		const { drag, pointer, move, sheet, dismissals } = setup();
+		move(87);
+		move(25, 0, 2);
+		drag.onPointerUp(pointer("pointerup", 110, 0, 2));
+		assert.equal(sheet.style.translate, "0 87px");
+		assert.equal(dismissals(), 0);
+		drag.onPointerUp(pointer("pointerup", 87));
+		drag.onLostPointerCapture(pointer("lostpointercapture"));
+		assert.equal(dismissals(), 1);
+		assert.equal(sheet.style.translate, "");
+		assert.equal(sheet.dataset.dragging, undefined);
+	});
+
+	it("ignores taps, release-only coordinate changes, small pulls, sideways and reversed drags", () => {
+		for (const moves of [[], [[60]], [[70, 115]], [[-20]], [[-80, 110]], [[110], [4]], [[-70], [0]]]) {
+			const { drag, pointer, move, sheet, dismissals } = setup();
+			for (const [dy, dx] of moves) move(dy, dx);
+			drag.onPointerUp(pointer("pointerup", 120));
+			assert.equal(dismissals(), 0);
+			assert.equal(sheet.dataset.expanded, undefined);
+			assert.equal(sheet.style.properties.size, 0);
+			assert.equal(sheet.style.translate, "");
+		}
+	});
+
+	it("restores position without closing on cancellation or lost capture", () => {
+		for (const cancel of ["onPointerCancel", "onLostPointerCapture"] as const) {
+			const { drag, pointer, move, sheet, dismissals } = setup();
+			move(cancel === "onPointerCancel" ? 110 : -110);
+			drag[cancel](pointer(cancel === "onPointerCancel" ? "pointercancel" : "lostpointercapture"));
+			drag.onPointerUp(pointer("pointerup", 110));
+			assert.equal(sheet.dataset.expanded, undefined);
+			assert.equal(sheet.style.properties.size, 0);
+			assert.equal(sheet.style.translate, "");
+			assert.equal(dismissals(), 0);
+		}
+	});
+});
+
 describe("mobile modal content budgets", () => {
 	const scrollAreas = [
 		["src/components/requests/approver-modal.tsx", "140"],
@@ -146,11 +244,10 @@ describe("mobile modal content budgets", () => {
 		it(`keeps the scroll area and footer inside the stable mobile sheet in ${file}`, () => {
 			const source = read(file);
 
-			assert.match(source, /min-h-0/);
-			assert.match(
-				source,
-				new RegExp(`max-h-\\[calc\\(92svh-${offset}px\\)\\]`),
-			);
+			// The flex body absorbs the space left after the actual header and
+			// footer. A fixed mobile cap leaves the expanded sheet partly blank.
+			assert.match(source, /min-h-0 flex-1 overflow-y-auto/);
+			assert.doesNotMatch(source, /max-h-\[calc\(\d+svh-/);
 			assert.match(
 				source,
 				new RegExp(`pointer-fine:max-h-\\[calc\\(90vh-${offset}px\\)\\]`),
@@ -264,11 +361,11 @@ describe("attachment preview sheet budget", () => {
 		assert.doesNotMatch(dialog, /(?<![-:\w])h-\[88vh\]/);
 		assert.doesNotMatch(dialog, /(?<![-:\w])min-h-\[70vh\]/);
 
-		// Desktop keeps its tall card. Phones fill the 92svh sheet so the
-		// document, not the chrome, gets the leftover height.
+		// Desktop keeps its tall card. The document fills both mobile heights.
 		assert.match(dialog, /pointer-fine:h-\[88vh\]/);
 		assert.match(dialog, /pointer-fine:max-h-\[88vh\]/);
-		assert.match(dialog, /pointer-coarse:h-\[92svh\]/);
+		assert.match(dialog, /pointer-coarse:h-full/);
+		assert.match(dialog, /min-h-0 flex-1 overflow-auto/);
 		assert.doesNotMatch(dialog, /max-h-\[calc\(92svh-180px\)\]/);
 		assert.doesNotMatch(dialog, /min-h-\[60svh\]/);
 		assert.match(dialog, /pointer-fine:min-h-\[70vh\]|pointer-fine:h-full/);

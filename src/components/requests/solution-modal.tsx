@@ -656,7 +656,7 @@ export function SolutionModal({
 			/>
 
 				{/* Scrollable Content - Fixed overflow */}
-				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 max-h-[calc(92svh-140px)] pointer-fine:max-h-[calc(90vh-140px)]">
+				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 pointer-fine:max-h-[calc(90vh-140px)]">
 					{/* Rejection Banner */}
 					{data.rejection && (
 						<div className="bg-red-50 dark:bg-red-900/10 rounded-xl p-4 border border-red-200 dark:border-red-800/30">

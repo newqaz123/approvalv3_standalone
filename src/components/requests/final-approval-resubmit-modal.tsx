@@ -486,7 +486,7 @@ export function FinalApprovalResubmitModal({
 			/>
 
 				{/* Scrollable Content */}
-				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 max-h-[calc(92svh-180px)] pointer-fine:max-h-[calc(90vh-180px)]">
+				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 pointer-fine:max-h-[calc(90vh-180px)]">
 					{/* Rejection Banner */}
 					<div className="bg-red-50 dark:bg-red-900/10 rounded-xl p-4 border border-red-200 dark:border-red-800/30">
 						<div className="flex items-start gap-3">

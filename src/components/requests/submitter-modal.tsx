@@ -914,9 +914,9 @@ export function SubmitterModal({
 				if (!nextOpen) requestClose();
 			}}
 		>
-			<DialogContent className="max-w-5xl w-full max-h-[90vh] p-0 gap-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl rounded-xl overflow-hidden">
+			<DialogContent hideClose className="max-w-5xl w-full max-h-[90vh] p-0 gap-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl rounded-xl overflow-hidden">
 				{/* Header */}
-				<DialogHeader className="flex-shrink-0 px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 z-20">
+				<DialogHeader className="flex-shrink-0 px-6 py-4 pointer-coarse:pt-1 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 z-20">
 					<div className="flex items-center justify-between">
 						<div className="flex items-center gap-3">
 							{mode === "request" && (
@@ -953,7 +953,7 @@ export function SubmitterModal({
 					</div>
 				</DialogHeader>
 				{/* Scrollable Content */}
-				<div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6 max-h-[calc(92svh-180px)] pointer-fine:max-h-[calc(90vh-180px)]">
+				<div className="relative min-h-0 flex-1 overflow-y-auto p-6 space-y-6 pointer-fine:max-h-[calc(90vh-180px)]">
 					{/* Rejection Banner (only for resubmit mode) */}
 					{mode === "resubmit" && initialData?.rejectionReason && (
 						<div className="bg-red-50 dark:bg-red-900/10 rounded-xl p-4 border border-red-200 dark:border-red-800/30">

@@ -5,19 +5,10 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import { useSheetDrag } from "@/hooks/use-sheet-drag";
 import { cn } from "@/lib/utils";
 
-/*
- * Bridges Dialog root's onOpenChange to DialogContent so the mobile drag
- * handle can close the sheet programmatically after a downward swipe.
- */
-const DialogCloseContext = React.createContext<() => void>(() => {});
-
-const Dialog = (props: React.ComponentProps<typeof DialogPrimitive.Root>) => (
-	<DialogCloseContext.Provider value={() => props.onOpenChange?.(false)}>
-		<DialogPrimitive.Root {...props} />
-	</DialogCloseContext.Provider>
-);
+const Dialog = DialogPrimitive.Root;
 
 const DialogTrigger = DialogPrimitive.Trigger;
 
@@ -40,6 +31,22 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+function DialogSheetHandle({ onDismiss }: { onDismiss: () => void }) {
+	const drag = useSheetDrag(onDismiss);
+
+	return (
+		<div aria-hidden="true" className="sticky top-0 z-30 flex h-8 shrink-0 justify-center bg-inherit pointer-fine:hidden">
+			<div
+				data-sheet-handle=""
+				className="flex h-11 w-28 touch-none select-none items-center justify-center pb-3 cursor-grab active:cursor-grabbing"
+				{...drag}
+			>
+				<span className="pointer-events-none h-1.5 w-10 rounded-full bg-slate-300" />
+			</div>
+		</div>
+	);
+}
+
 const DialogContent = React.forwardRef<
 	React.ElementRef<typeof DialogPrimitive.Content>,
 	React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
@@ -47,64 +54,31 @@ const DialogContent = React.forwardRef<
 	}
 >(({ className, children, hideClose = false, ...props }, ref) => {
 	const t = useTranslations();
-	const closeSheet = React.useContext(DialogCloseContext);
-	const touchStartY = React.useRef<number | null>(null);
-	const touchMovedRef = React.useRef(false);
+	const closeRef = React.useRef<HTMLButtonElement>(null);
 
 	return (
 		<DialogPortal>
 			<DialogOverlay />
 			<DialogPrimitive.Content
+				data-bottom-sheet=""
 				ref={ref}
 				className={cn(
-					"fixed inset-x-0 bottom-0 z-50 grid max-h-[92svh] pointer-coarse:max-h-[92svh] w-full max-w-lg gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl pointer-fine:rounded-2xl border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom pointer-fine:inset-x-auto pointer-fine:bottom-auto pointer-fine:left-1/2 pointer-fine:top-1/2 pointer-fine:-translate-x-1/2 pointer-fine:-translate-y-1/2 pointer-fine:data-[state=closed]:slide-out-to-left-1/2 pointer-fine:data-[state=closed]:slide-out-to-top-[48%] pointer-fine:data-[state=open]:slide-in-from-left-1/2 pointer-fine:data-[state=open]:slide-in-from-top-[48%]",
+					"fixed inset-x-0 bottom-0 z-50 grid max-h-[92svh] w-full max-w-lg gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl pointer-fine:rounded-2xl border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom pointer-fine:inset-x-auto pointer-fine:bottom-auto pointer-fine:left-1/2 pointer-fine:top-1/2 pointer-fine:-translate-x-1/2 pointer-fine:-translate-y-1/2 pointer-fine:data-[state=closed]:slide-out-to-left-1/2 pointer-fine:data-[state=closed]:slide-out-to-top-[48%] pointer-fine:data-[state=open]:slide-in-from-left-1/2 pointer-fine:data-[state=open]:slide-in-from-top-[48%]",
+					"pointer-coarse:flex pointer-coarse:flex-col pointer-coarse:pt-0",
 					className,
 				)}
 				{...props}
 			>
-				<div
-					aria-hidden="true"
-					className="absolute left-1/2 top-1 z-30 flex h-8 w-20 -translate-x-1/2 touch-none items-center justify-center rounded-full pointer-events-auto pointer-fine:hidden"
-					onTouchStart={(e) => {
-						touchStartY.current = e.touches[0]?.clientY ?? null;
-						touchMovedRef.current = false;
-					}}
-					onTouchMove={(e) => {
-						const start = touchStartY.current;
-						const current = e.touches[0]?.clientY;
-						if (
-							start !== null &&
-							current !== undefined &&
-							current - start > 8
-						) {
-							touchMovedRef.current = true;
-						}
-					}}
-					onTouchEnd={(e) => {
-						const start = touchStartY.current;
-						const moved = touchMovedRef.current;
-						touchStartY.current = null;
-						touchMovedRef.current = false;
-						// Drag-down only: a bare touch/tap, or a Safari toolbar
-						// coordinate change without touchmove, never closes the sheet.
-						if (
-							start !== null &&
-							moved &&
-							e.changedTouches[0].clientY - start > 60
-						) {
-							closeSheet();
-						}
-					}}
-				>
-					<span className="h-1.5 w-10 rounded-full bg-slate-300" />
-				</div>
+				<DialogSheetHandle onDismiss={() => closeRef.current?.click()} />
 				{children}
-				{!hideClose && (
-					<DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
-						<X className="h-4 w-4" />
-						<span className="sr-only">{t('requests.close')}</span>
-					</DialogPrimitive.Close>
-				)}
+				<DialogPrimitive.Close
+					ref={closeRef}
+					hidden={hideClose}
+					className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground pointer-coarse:right-1 pointer-coarse:top-0 pointer-coarse:z-30 pointer-coarse:p-3.5"
+				>
+					<X className="h-4 w-4" />
+					<span className="sr-only">{t('requests.close')}</span>
+				</DialogPrimitive.Close>
 			</DialogPrimitive.Content>
 		</DialogPortal>
 	);

@@ -9,6 +9,7 @@ import { Drawer } from "vaul";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useSheetDrag } from "@/hooks/use-sheet-drag";
 import { RequestModalRouter } from "@/components/requests/request-modal-router";
 import { StatusBadge } from "@/components/requests/status-badge";
 import { SubmitterModal } from "@/components/requests/submitter-modal";
@@ -330,13 +331,11 @@ export function FollowUpDashboard({ data }: { data: FollowUpDashboardData }) {
 				>
 					<Drawer.Portal>
 						<Drawer.Overlay className="fixed inset-0 z-50 bg-slate-900/20" />
-						<Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex h-[88svh] flex-col overflow-hidden rounded-t-[28px] border border-slate-200 bg-white outline-none">
+						<Drawer.Content data-bottom-sheet="" className="fixed inset-x-0 bottom-0 z-50 flex h-full flex-col overflow-hidden rounded-t-[28px] border border-slate-200 bg-white outline-none">
 							{drawer && (
 								<FollowUpDrawerPanel
 									drawer={drawer}
-									handle={
-										<Drawer.Handle className="mx-auto mt-3 mb-1 h-1.5 w-12 shrink-0 rounded-full bg-slate-300" />
-									}
+									handle={<FollowUpDrawerHandle onDismiss={() => setDrawer(null)} />}
 									onClose={() => setDrawer(null)}
 									onSelect={(row) => {
 										setDrawer(null);
@@ -390,6 +389,17 @@ export function FollowUpDashboard({ data }: { data: FollowUpDashboardData }) {
 				/>
 			)}
 		</div>
+	);
+}
+
+function FollowUpDrawerHandle({ onDismiss }: { onDismiss: () => void }) {
+	const drag = useSheetDrag(onDismiss);
+	return (
+		<Drawer.Handle
+			preventCycle
+			{...drag}
+			className="mx-auto mt-5 mb-1 !h-1.5 !w-10 shrink-0 !touch-none select-none rounded-full !bg-slate-300 [&>[data-vaul-handle-hitarea]]:w-28"
+		/>
 	);
 }
 
