@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/prepare-pdfjs.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-pdfjs.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -69,6 +71,7 @@
     "next-auth": "^5.0.0-beta.32",
     "nodemailer": "^10.6.8",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438",
     "puppeteer": "^26.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

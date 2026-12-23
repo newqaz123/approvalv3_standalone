@@ -14,6 +14,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { MobilePdfPreview } from './mobile-pdf-preview'
+import { PreviewZoom } from './preview-zoom'
 import {
   getFilePreviewKind,
   getFilePreviewTypeLabel,
@@ -59,6 +62,7 @@ export function FilePreviewDialog({
   formatFileSize = defaultFormatFileSize,
 }: FilePreviewDialogProps) {
   const t = useTranslations()
+  const mobile = useMediaQuery('(pointer: coarse), (max-width: 767px)')
   const [loadState, setLoadState] = useState<LoadState>({ status: 'idle' })
   const previewKind = useMemo<FilePreviewKind>(
     () => (file ? getFilePreviewKind(file) : 'unsupported'),
@@ -130,8 +134,6 @@ export function FilePreviewDialog({
   }, [file, open, previewKind, url])
 
   const fileSizeLabel = file ? formatFileSize(file.fileSize ?? NaN) : null
-  const showCanvasDownload =
-    Boolean(file) && (previewKind === 'unsupported' || loadState.status === 'error' || !url)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -175,13 +177,14 @@ export function FilePreviewDialog({
           </DialogClose>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-auto bg-slate-100">
-          {renderPreviewContent(
+        <div key={url} className="min-h-0 flex-1 overflow-auto bg-slate-100">
+          {open && renderPreviewContent(
             t,
             previewKind,
             url,
             loadState,
-            showCanvasDownload && file ? () => onDownload(file) : undefined
+            mobile,
+            file ? () => onDownload(file) : undefined
           )}
         </div>
       </DialogContent>
@@ -194,25 +197,28 @@ function renderPreviewContent(
   kind: FilePreviewKind,
   url: string | null,
   loadState: LoadState,
+  mobile: boolean,
   onDownload?: () => void
 ) {
+  const error = <PreviewMessage message={t('requests.error.preview')} onDownload={onDownload} />
   if (!url) {
-    return <PreviewMessage message={t('requests.error.preview')} onDownload={onDownload} />
+    return error
   }
 
+  const loading = (
+    <div className="flex min-h-full items-center justify-center gap-2 text-sm text-slate-600">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      {t('requests.loadingPreview')}
+    </div>
+  )
+
   if (kind === 'pdf') {
-    // Phones get an svh floor so iOS toolbars cannot crop the document; the
-    // desktop iframe keeps filling the tall fixed-height card.
+    if (mobile) return <MobilePdfPreview url={url} loading={loading} error={error} />
     return <iframe src={url} title={t('requests.pdfPreview')} className="h-full min-h-0 w-full bg-white pointer-fine:h-full pointer-fine:min-h-[70vh]" />
   }
 
   if (kind === 'image') {
-    return (
-      <div className="flex min-h-full items-start justify-center p-4">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={url} alt={t('requests.attachmentPreview')} className="max-h-none max-w-full rounded bg-white object-contain" />
-      </div>
-    )
+    return <PreviewZoom kind="image" url={url} error={error} />
   }
 
   if (kind === 'unsupported') {
@@ -224,29 +230,21 @@ function renderPreviewContent(
     )
   }
 
-  if (loadState.status === 'loading') {
-    return (
-      <div className="flex min-h-full items-center justify-center gap-2 text-sm text-slate-600">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t('requests.loadingPreview')}
-      </div>
-    )
-  }
-
-  if (loadState.status === 'error') {
-    return <PreviewMessage message={t('requests.error.preview')} onDownload={onDownload} />
-  }
+  if (loadState.status === 'loading') return loading
+  if (loadState.status === 'error') return error
 
   if (loadState.status === 'text') {
-    return (
+    const text = (
       <pre className="min-h-full whitespace-pre-wrap break-words bg-white p-4 text-sm leading-6 text-slate-800">
         {loadState.text || t('requests.noTextContent')}
       </pre>
     )
+    return mobile ? <PreviewZoom>{text}</PreviewZoom> : text
   }
 
   if (loadState.status === 'xlsx') {
-    return <WorkbookPreview sheets={loadState.sheets} />
+    const workbook = <WorkbookPreview sheets={loadState.sheets} mobile={mobile} />
+    return mobile && loadState.sheets.length ? <PreviewZoom>{workbook}</PreviewZoom> : workbook
   }
 
   return <PreviewMessage message={t('requests.preparingPreview')} />
@@ -274,21 +272,21 @@ function PreviewMessage({
   )
 }
 
-function WorkbookPreview({ sheets }: { sheets: Array<{ name: string; rows: string[][] }> }) {
+function WorkbookPreview({ sheets, mobile }: { sheets: Array<{ name: string; rows: string[][] }>; mobile: boolean }) {
   const t = useTranslations()
   if (sheets.length === 0) {
     return <PreviewMessage message={t('requests.noSpreadsheetData')} />
   }
 
   return (
-    <div className="space-y-6 bg-white p-4">
+    <div className={cn('space-y-6 bg-white p-4', mobile && 'w-max min-w-full')}>
       {sheets.map((sheet) => (
         <section key={sheet.name}>
           <h3 className="mb-2 text-sm font-semibold text-slate-900">{sheet.name}</h3>
           {sheet.rows.length === 0 ? (
             <p className="text-sm text-slate-500">{t('requests.emptySheet')}</p>
           ) : (
-            <div className="overflow-x-auto rounded-md border">
+            <div className={cn('rounded-md border', !mobile && 'overflow-x-auto')}>
               <table className="min-w-full border-collapse text-left text-xs">
                 <tbody>
                   {sheet.rows.map((row, rowIndex) => (

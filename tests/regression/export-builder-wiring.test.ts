@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as currentInstance from "../../src/lib/approval-engine/current-instance";
+import * as pdfFilename from "../../src/lib/pdf-filename";
 
 describe("completed approval export builder wiring", () => {
 	it("renders the package builder in the completed final modal", () => {
@@ -280,6 +281,7 @@ function loadReportsModule(options: {
 	};
 	const dependencies: Record<string, unknown> = {
     "@/lib/approval-engine/current-instance": currentInstance,
+    "@/lib/pdf-filename": pdfFilename,
 		"@/lib/auth-config": {
 			auth: async () => ({ user: { id: "staff-pd1" } }),
 		},

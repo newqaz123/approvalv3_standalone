@@ -30,6 +30,7 @@ image*.png
 # Clean-start worktree local runtime state (A1 fix: durable non-env runtime location + isolated uploads)
 /.local-runtime/
 /uploads/
+/public/pdfjs/
 
 # Playwright MCP session logs
 .playwright-mcp/

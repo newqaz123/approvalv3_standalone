@@ -26,5 +26,6 @@ backups/
 playwright-report/
 test-results/
 public/uploads/
+public/pdfjs/
 *.tsbuildinfo
 .DS_Store
