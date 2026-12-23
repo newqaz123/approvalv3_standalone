@@ -5,7 +5,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
-import { useSheetDrag } from "@/hooks/use-sheet-drag";
+import { useSheetDrag, type SheetDragState } from "@/hooks/use-sheet-drag";
 import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
@@ -15,6 +15,9 @@ const DialogTrigger = DialogPrimitive.Trigger;
 const DialogPortal = DialogPrimitive.Portal;
 
 const DialogClose = DialogPrimitive.Close;
+
+// A loaded dialog can inherit the height of the placeholder it replaces.
+const DialogStartExpanded = React.createContext(false);
 
 const DialogOverlay = React.forwardRef<
 	React.ElementRef<typeof DialogPrimitive.Overlay>,
@@ -31,8 +34,11 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
-function DialogSheetHandle({ onDismiss }: { onDismiss: () => void }) {
-	const drag = useSheetDrag(onDismiss);
+function DialogSheetHandle({ onDismiss, onSheetDragChange }: {
+	onDismiss: () => void;
+	onSheetDragChange?: (state: SheetDragState) => void;
+}) {
+	const drag = useSheetDrag(onDismiss, onSheetDragChange);
 
 	return (
 		<div aria-hidden="true" className="sticky top-0 z-30 flex h-8 shrink-0 justify-center bg-inherit pointer-fine:hidden">
@@ -51,16 +57,19 @@ const DialogContent = React.forwardRef<
 	React.ElementRef<typeof DialogPrimitive.Content>,
 	React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
 		hideClose?: boolean;
+		onSheetDragChange?: (state: SheetDragState) => void;
 	}
->(({ className, children, hideClose = false, ...props }, ref) => {
+>(({ className, children, hideClose = false, onSheetDragChange, ...props }, ref) => {
 	const t = useTranslations();
 	const closeRef = React.useRef<HTMLButtonElement>(null);
+	const startExpanded = React.useContext(DialogStartExpanded);
 
 	return (
 		<DialogPortal>
 			<DialogOverlay />
 			<DialogPrimitive.Content
 				data-bottom-sheet=""
+				data-expanded={startExpanded ? "" : undefined}
 				ref={ref}
 				className={cn(
 					"fixed inset-x-0 bottom-0 z-50 grid max-h-[92svh] w-full max-w-lg gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl pointer-fine:rounded-2xl border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom pointer-fine:inset-x-auto pointer-fine:bottom-auto pointer-fine:left-1/2 pointer-fine:top-1/2 pointer-fine:-translate-x-1/2 pointer-fine:-translate-y-1/2 pointer-fine:data-[state=closed]:slide-out-to-left-1/2 pointer-fine:data-[state=closed]:slide-out-to-top-[48%] pointer-fine:data-[state=open]:slide-in-from-left-1/2 pointer-fine:data-[state=open]:slide-in-from-top-[48%]",
@@ -69,8 +78,13 @@ const DialogContent = React.forwardRef<
 				)}
 				{...props}
 			>
-				<DialogSheetHandle onDismiss={() => closeRef.current?.click()} />
-				{children}
+				<DialogSheetHandle
+					onDismiss={() => closeRef.current?.click()}
+					onSheetDragChange={onSheetDragChange}
+				/>
+				<DialogStartExpanded.Provider value={false}>
+					{children}
+				</DialogStartExpanded.Provider>
 				<DialogPrimitive.Close
 					ref={closeRef}
 					hidden={hideClose}
@@ -142,6 +156,7 @@ DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
 export {
 	Dialog,
+	DialogStartExpanded,
 	DialogPortal,
 	DialogOverlay,
 	DialogTrigger,

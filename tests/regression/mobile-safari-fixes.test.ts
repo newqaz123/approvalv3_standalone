@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement, type PointerEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { useSheetDrag } from "../../src/hooks/use-sheet-drag";
+import { useSheetDrag, type SheetDragState } from "../../src/hooks/use-sheet-drag";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -11,13 +11,9 @@ describe("mobile Safari dialog sheet", () => {
 	it("renders a bottom sheet on touch devices and centers dialogs on mouse devices", () => {
 		const dialog = read("src/components/ui/dialog.tsx");
 
-		// Phone: full-width bottom sheet capped at the SMALL viewport height.
-		// svh is stable when iOS toolbars collapse/expand; dvh changes height
-		// mid-interaction, making the sheet jump up and hide its handle.
+		// The shared coarse-pointer rule overrides the default card height.
 		assert.match(dialog, /inset-x-0 bottom-0/);
 		assert.match(dialog, /rounded-t-2xl/);
-		assert.match(dialog, /max-h-\[92svh\]/);
-		assert.doesNotMatch(dialog, /dvh/);
 
 		// Sheet-vs-card is keyed to POINTER, not width: a phone in landscape
 		// (844px) or pinch-zoomed out (980px) is still a touch device and must
@@ -77,8 +73,8 @@ describe("mobile Safari dialog sheet", () => {
 	it("routes handle dismissal through Radix even when the dialog supplies its own close button", () => {
 		const dialog = read("src/components/ui/dialog.tsx");
 
-		assert.match(dialog, /useSheetDrag\(onDismiss\)/);
-		assert.match(dialog, /<DialogSheetHandle onDismiss=\{\(\) => closeRef\.current\?\.click\(\)\}/);
+		assert.match(dialog, /useSheetDrag\(onDismiss, onSheetDragChange\)/);
+		assert.match(dialog, /<DialogSheetHandle\s+onDismiss=\{\(\) => closeRef\.current\?\.click\(\)\}/);
 		assert.match(dialog, /<DialogPrimitive\.Close\s+ref=\{closeRef\}\s+hidden=\{hideClose\}/);
 		assert.match(dialog, /pointer-coarse:flex pointer-coarse:flex-col/);
 	});
@@ -90,7 +86,7 @@ describe("mobile Safari dialog sheet", () => {
 		assert.match(followUp, /<Drawer\.Handle\s+preventCycle\s+\{\.\.\.drag\}/);
 	});
 
-	it("uses the same stable resting and expanded heights for both sheet implementations", () => {
+	it("opens every sheet at 70% of the usable viewport and expands to the safe top edge", () => {
 		const followUp = read("src/components/dashboard/follow-up-dashboard.tsx");
 		const dialog = read("src/components/ui/dialog.tsx");
 		const css = read("src/app/globals.css");
@@ -98,10 +94,17 @@ describe("mobile Safari dialog sheet", () => {
 		assert.match(dialog, /<DialogPrimitive\.Content\s+data-bottom-sheet/);
 		assert.match(followUp, /<Drawer\.Content\s+data-bottom-sheet/);
 		assert.match(css, /@media \(pointer: coarse\)\s*\{\s*\[role="dialog"\]\[data-bottom-sheet\]/);
-		assert.match(css, /--sheet-rest-height: clamp\(70svh, 26rem, 82svh\)/);
-		assert.match(css, /--sheet-full-height: calc\(100svh - .*safe-area-inset-top/);
+		const sheet = css.match(/\[role="dialog"\]\[data-bottom-sheet\]\s*\{([^}]+)\}/)?.[1] ?? "";
+		assert.match(sheet, /--sheet-full-height: calc\(100dvh - env\(safe-area-inset-top, 0px\)\)/);
+		assert.match(sheet, /--sheet-rest-height: calc\(var\(--sheet-full-height\) \* 0\.7\)/);
+		// A max-height alone lets shorter sheets open at different heights.
+		assert.match(sheet, /^\s*height: var\(--sheet-height, var\(--sheet-rest-height\)\);/m);
+		assert.match(sheet, /max-height: var\(--sheet-full-height\);/);
 		assert.match(css, /\[data-bottom-sheet\]\[data-expanded\]\s*\{\s*--sheet-height: var\(--sheet-full-height\)/);
-		assert.doesNotMatch(followUp, /dvh/);
+	});
+
+	it("only mounts the dashboard drawer for touch input", () => {
+		const followUp = read("src/components/dashboard/follow-up-dashboard.tsx");
 
 		// Mounting is JS-gated on pointer type so the Vaul sheet and the desktop
 		// aside are never both open at once. CSS-only hiding left the Vaul sheet
@@ -128,7 +131,7 @@ describe("mobile Safari dialog sheet", () => {
 });
 
 describe("bottom sheet drag gestures", () => {
-	function setup() {
+	function setup(onDragStateChange?: (state: SheetDragState) => void) {
 		let dismissals = 0;
 		let captured: number | undefined;
 		const sheet = {
@@ -157,7 +160,7 @@ describe("bottom sheet drag gestures", () => {
 		}
 		let drag!: ReturnType<typeof useSheetDrag>;
 		function Handle() {
-			drag = useSheetDrag(() => { dismissals++; });
+			drag = useSheetDrag(() => { dismissals++; }, onDragStateChange);
 			return null;
 		}
 		renderToStaticMarkup(createElement(Handle));
@@ -171,6 +174,20 @@ describe("bottom sheet drag gestures", () => {
 		}
 		return { drag, pointer, move, sheet, dismissals: () => dismissals };
 	}
+
+	it("holds a loading sheet during a drag and only hands off the settled height", () => {
+		const states: SheetDragState[] = [];
+		const { drag, pointer, move } = setup((state) => states.push(state));
+		move(-80);
+		assert.deepEqual(states, ["dragging"]);
+		drag.onPointerCancel(pointer("pointercancel"));
+		assert.deepEqual(states, ["dragging", "resting"]);
+		drag.onPointerDown(pointer("pointerdown"));
+		move(-65);
+		drag.onPointerUp(pointer("pointerup", -65));
+		drag.onLostPointerCapture(pointer("lostpointercapture"));
+		assert.deepEqual(states, ["dragging", "resting", "dragging", "expanded"]);
+	});
 
 	it("grows from the bottom, stays expanded, and closes on one downward drag", () => {
 		const { drag, pointer, move, sheet, dismissals } = setup();

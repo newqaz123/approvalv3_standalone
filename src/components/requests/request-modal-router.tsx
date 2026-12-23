@@ -49,11 +49,13 @@ import { getFileDownloadUrl, getFilePreviewUrl } from "@/lib/file-preview";
 import type { ExportPackageRequestItem } from "@/lib/export-package";
 import { SubTasksSection } from "./sub-tasks-section";
 import { RequestDetailSkeleton } from "@/components/loading/request-detail-skeleton";
+import type { SheetDragState } from "@/hooks/use-sheet-drag";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogHeader,
+	DialogStartExpanded,
 	DialogTitle,
 } from "@/components/ui/dialog";
 
@@ -98,6 +100,7 @@ function RequestModalRouterContent({
 	const user = session?.user;
 	const router = useRouter();
 	const [loading, setLoading] = useState(true);
+	const [loadingSheet, setLoadingSheet] = useState<SheetDragState>("resting");
 	const [requestData, setRequestData] = useState<any>(null);
 	const [canApprove, setCanApprove] = useState(false);
 	const [actionCapabilities, setActionCapabilities] = useState<Record<
@@ -202,15 +205,22 @@ function RequestModalRouterContent({
 	}, [requestId, onLoadStateChange, onLoadError, t, user?.id]);
 
 	useEffect(() => {
-		if (open && requestId) {
+		if (!open) {
+			setLoadingSheet("resting");
+		} else if (requestId) {
 			void loadRequestData();
 		}
 	}, [open, requestId, loadRequestData]);
 
-	if (loading && !requestData) {
+	// Keep the captured handle mounted until release, even if the data arrives
+	// mid-swipe. Only this request's detail sheet inherits the resulting height.
+	if ((loading && !requestData) || loadingSheet === "dragging") {
 		return (
 			<Dialog open={open} onOpenChange={onOpenChange}>
-				<DialogContent className="max-w-5xl w-full max-h-[90vh] overflow-y-auto">
+				<DialogContent
+					onSheetDragChange={setLoadingSheet}
+					className="max-w-5xl w-full max-h-[90vh] overflow-y-auto"
+				>
 					<DialogHeader>
 						<DialogTitle>{t('requests.loadingRequest')}</DialogTitle>
 						<DialogDescription className="sr-only">
@@ -1010,7 +1020,9 @@ function RequestModalRouterContent({
 	// Solution submission modal
 	return (
 		<>
-			{modalContent}
+			<DialogStartExpanded.Provider value={loadingSheet === "expanded"}>
+				{modalContent}
+			</DialogStartExpanded.Provider>
 			<SubmitterModal
 				mode="solution"
 				open={showSolutionModal}

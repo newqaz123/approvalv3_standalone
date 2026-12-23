@@ -5,7 +5,12 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react
 const SHEET_DISMISS_DISTANCE = 60;
 const SHEET_EXPAND_DISTANCE = 32;
 
-export function useSheetDrag(onDismiss: () => void) {
+export type SheetDragState = "resting" | "dragging" | "expanded";
+
+export function useSheetDrag(
+	onDismiss: () => void,
+	onDragStateChange?: (state: SheetDragState) => void,
+) {
 	const drag = useRef<{
 		pointerId: number;
 		startX: number;
@@ -37,6 +42,7 @@ export function useSheetDrag(onDismiss: () => void) {
 			stopTracking: () => doc.removeEventListener("pointermove", moveDrag, true),
 		};
 		sheet.dataset.dragging = "";
+		onDragStateChange?.("dragging");
 	}
 
 	function moveDrag(event: PointerEvent) {
@@ -68,6 +74,7 @@ export function useSheetDrag(onDismiss: () => void) {
 		delete sheet.dataset.dragging;
 		sheet.style.removeProperty("--sheet-height");
 		sheet.style.removeProperty("translate");
+		onDragStateChange?.(sheet.dataset.expanded === undefined ? "resting" : "expanded");
 		// Only actual movement counts. A tap, a lost pointer or a Safari
 		// toolbar shift at release must never discard a draft.
 		if (released && distance > SHEET_DISMISS_DISTANCE) {
