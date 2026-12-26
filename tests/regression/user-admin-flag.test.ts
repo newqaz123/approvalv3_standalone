@@ -1,8 +1,6 @@
 import { it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
-import ts from 'typescript'
+import { createFixtureCompiler } from './fixture-script'
 import { adminChangeBlockedReason, isAdminRole, roleForAdminFlag } from '../../src/lib/user-role'
 
 it('roleForAdminFlag stores only admin or general_dept', () => {
@@ -60,11 +58,7 @@ it('adminChangeBlockedReason permits name-only edits and non-admin changes', () 
   )
 })
 
-function compile(relativePath: string): string {
-  return ts.transpileModule(readFileSync(relativePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-}
+const compile = createFixtureCompiler()
 
 type StoredUser = {
   id: string
@@ -158,7 +152,7 @@ function loadUsersActions(actorId = 'actor') {
     },
   }
   const roleExports: Record<string, unknown> = {}
-  runInNewContext(compile('src/lib/user-role.ts'), { exports: roleExports })
+  compile('src/lib/user-role.ts').runInNewContext({ exports: roleExports })
   const dependencies: Record<string, unknown> = {
     bcryptjs: { hash: async () => 'hashed-password' },
     '@/lib/prisma': { default: prisma },
@@ -168,7 +162,7 @@ function loadUsersActions(actorId = 'actor') {
     'next/cache': { revalidatePath: (path: string) => revalidated.push(path) },
   }
   const actions = {} as Actions
-  runInNewContext(compile('src/server-actions/users.ts'), {
+  compile('src/server-actions/users.ts').runInNewContext({
     exports: actions,
     console: { log: () => {} },
     require: (name: string) => {

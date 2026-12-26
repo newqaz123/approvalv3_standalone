@@ -1,8 +1,6 @@
 import { it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
-import ts from 'typescript'
+import { createFixtureCompiler } from './fixture-script'
 import { z } from 'zod'
 import * as userRole from '../../src/lib/user-role'
 
@@ -11,11 +9,7 @@ import * as userRole from '../../src/lib/user-role'
 // Server Actions must deny on their own before any data read/write; layout
 // redirects do not protect direct action POSTs.
 
-function compile(relativePath: string): string {
-  return ts.transpileModule(readFileSync(relativePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-}
+const compile = createFixtureCompiler()
 
 type Persona = {
   name: string
@@ -52,7 +46,7 @@ const adminPersona: Persona = {
 // denial comes from the documented nullable contract, not a throwing stub.
 function loadRealAuth(persona: Persona, roleLookups: number[]): Record<string, unknown> {
   const authExports: Record<string, unknown> = {}
-  runInNewContext(compile('src/lib/auth.ts'), {
+  compile('src/lib/auth.ts').runInNewContext({
     exports: authExports,
     require: (name: string) => {
       if (name === '@/lib/auth-config') {
@@ -182,7 +176,7 @@ function loadUsersActions(persona: Persona): UsersFixture {
     'next/cache': { revalidatePath: (path: string) => revalidated.push(path) },
   }
   const actions: Actions = {}
-  runInNewContext(compile('src/server-actions/users.ts'), {
+  compile('src/server-actions/users.ts').runInNewContext({
     exports: actions,
     require: (name: string) => {
       assert.ok(name in dependencies, `Unexpected dependency: ${name}`)
@@ -344,7 +338,7 @@ function loadTemplatesActions(persona: Persona): TemplatesFixture {
     '@/lib/inline-images/references': {},
   }
   const actions: Actions = {}
-  runInNewContext(compile('src/server-actions/templates.ts'), {
+  compile('src/server-actions/templates.ts').runInNewContext({
     exports: actions,
     require: (name: string) => {
       assert.ok(name in dependencies, `Unexpected dependency: ${name}`)

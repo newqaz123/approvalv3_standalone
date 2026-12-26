@@ -6,10 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { chromium } from '@playwright/test'
-import postcss from 'postcss'
-import tailwindcss from 'tailwindcss'
-import autoprefixer from 'autoprefixer'
+import { compiledApplicationCss, newFlowchartPage } from './flowchart-browser'
 import type { AssignmentNode, OrganizationUnitNode, PositionNode, TeamNode } from '@/lib/organization/model'
 import type { WorkspaceSnapshot } from '@/lib/organization/workspace-admin'
 import { OrganizationWorkspace } from '@/components/organization/OrganizationWorkspace'
@@ -92,17 +89,6 @@ type Box = { top: number; left: number; right: number; bottom: number; width: nu
 
 type Geometry = Record<string, Box | string | number | null>
 
-let compiledCssPromise: Promise<string> | null = null
-
-async function compiledApplicationCss(): Promise<string> {
-  if (!compiledCssPromise) {
-    compiledCssPromise = postcss([tailwindcss(), autoprefixer])
-      .process(readFileSync('src/app/globals.css', 'utf8'), { from: 'src/app/globals.css' })
-      .then((result) => result.css)
-  }
-  return compiledCssPromise
-}
-
 async function measureFlowchartGeometry(options: {
   viewport: { width: number; height: number }
   frameWidth: string
@@ -112,9 +98,8 @@ async function measureFlowchartGeometry(options: {
   assert.match(css, /\.border-l-2/, 'compiled application styles must include Tailwind border-l-2')
   assert.match(css, /\.md\\:pl-8/, 'compiled application styles must include Tailwind md:pl-8')
   const html = renderWorkspace()
-  const browser = await chromium.launch({ headless: true })
+  const page = await newFlowchartPage(options.viewport)
   try {
-    const page = await browser.newPage({ viewport: options.viewport })
     await page.setContent(`<!DOCTYPE html><html><head><style>${css}</style></head><body>
       <div data-testid="geometry-frame" style="width:${options.frameWidth};max-width:${options.frameWidth};">${html}</div>
     </body></html>`)
@@ -220,7 +205,7 @@ async function measureFlowchartGeometry(options: {
       }
     })()`)
   } finally {
-    await browser.close()
+    await page.close()
   }
 }
 

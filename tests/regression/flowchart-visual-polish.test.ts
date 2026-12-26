@@ -22,11 +22,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { chromium, type Page } from '@playwright/test'
-import esbuild from 'esbuild'
-import postcss from 'postcss'
-import tailwindcss from 'tailwindcss'
-import autoprefixer from 'autoprefixer'
+import type { Page } from '@playwright/test'
+import { buildFlowchartHarness, compiledApplicationCss, newFlowchartPage } from './flowchart-browser'
 import type { AssignmentNode, OrganizationUnitNode, PositionNode, TeamNode } from '@/lib/organization/model'
 import type { WorkspaceSnapshot } from '@/lib/organization/workspace-admin'
 import { OrganizationWorkspace } from '@/components/organization/OrganizationWorkspace'
@@ -144,29 +141,17 @@ function classOfTestId(html: string, testId: string): string {
   return match[1]
 }
 
-let compiledCssPromise: Promise<string> | null = null
-
-async function compiledApplicationCss(): Promise<string> {
-  if (!compiledCssPromise) {
-    compiledCssPromise = postcss([tailwindcss(), autoprefixer])
-      .process(read('src/app/globals.css'), { from: 'src/app/globals.css' })
-      .then((result) => result.css)
-  }
-  return compiledCssPromise
-}
-
 async function withWorkspaceDom(frameWidth: string, run: (page: Page) => Promise<void>): Promise<void> {
   const css = await compiledApplicationCss()
   const html = renderWorkspace()
-  const browser = await chromium.launch({ headless: true })
+  const page = await newFlowchartPage({ width: 1280, height: 900 })
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     await page.setContent(`<!DOCTYPE html><html><head><style>${css}</style></head><body>
       <div style="width:${frameWidth};max-width:${frameWidth};">${html}</div>
     </body></html>`)
     await run(page)
   } finally {
-    await browser.close()
+    await page.close()
   }
 }
 
@@ -629,22 +614,9 @@ describe('exactly one management drawer', () => {
   // (offline chromium harness; no dev server, no database, no writes).
   it('opening Unassigned closes the unit/person/team drawer and vice versa', { timeout: 180_000 }, async () => {
     const css = await compiledApplicationCss()
-    await esbuild.build({
-      entryPoints: ['tests/regression/fixtures/unassigned-drawer-harness.ts'],
-      bundle: true,
-      format: 'iife',
-      platform: 'browser',
-      outfile: 'test-results/orgpolishfix1-unassigned-drawer-harness.js',
-      alias: {
-        '@': `${process.cwd()}/src`,
-        '@/server-actions/organization': `${process.cwd()}/tests/regression/fixtures/server-actions-browser-stub.ts`,
-      },
-      define: { 'process.env.NODE_ENV': '"production"' },
-      logLevel: 'silent',
-    })
-    const browser = await chromium.launch({ headless: true })
+    const content = await buildFlowchartHarness('tests/regression/fixtures/unassigned-drawer-harness.ts')
+    const page = await newFlowchartPage({ width: 1280, height: 900 })
     try {
-      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
       // The dev bundle references the `process` global (next/link et al), so
       // shim it before the harness bundle runs.
       await page.setContent(`<!DOCTYPE html><html><head>
@@ -653,7 +625,7 @@ describe('exactly one management drawer', () => {
       </head><body>
         <div data-testid="unassigned-drawer-harness-root" style="width:1280px;max-width:1280px;"></div>
       </body></html>`)
-      await page.addScriptTag({ path: 'test-results/orgpolishfix1-unassigned-drawer-harness.js' })
+      await page.addScriptTag({ content })
       await page.waitForSelector('[data-testid="unassigned-dock-toggle"]', { timeout: 30_000 })
 
       const drawers = () => page.evaluate(() => ({
@@ -708,7 +680,7 @@ describe('exactly one management drawer', () => {
       assert.deepEqual(await drawers(), { count: 1, unassigned: false, unit: true, person: false, team: false })
       assert.equal(await chipExpanded(), 'false')
     } finally {
-      await browser.close()
+      await page.close()
     }
   })
 })
