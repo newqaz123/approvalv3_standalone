@@ -42,6 +42,7 @@ import { assertOwnedLoopbackDatabaseTarget, createSafeRunPlan } from '../busines
 import { BUSINESS_ROUTE_CONFIGURATION_NAMES } from '../business-workflow-fixture'
 import { applyMappedMatrixSeed, assertReadOnlySingleSelect, parsePsqlJsonDocument } from '../rejection-recovery-matrix'
 import { PG_BIN } from './native-environment'
+import { copyAppSource } from './copy-app-source'
 
 export const MATRIX_REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -63,19 +64,7 @@ export const REQUIRED_INDEXES = [
 
 export const MATRIX_FORBIDDEN_PORTS = new Set([3100, 5432, 50666])
 
-export const RSYNC_EXCLUDES = [
-  '.env*',
-  '.next',
-  'node_modules',
-  'uploads',
-  '.git',
-  '.worktrees',
-  'worktrees',
-  'test-results',
-  'playwright-report',
-  'graphify-out',
-  'scratch',
-] as const
+export { RSYNC_EXCLUDES } from './copy-app-source'
 
 export type MatrixRoutesConfig = (typeof BUSINESS_ROUTE_CONFIGURATION_NAMES)[number]
 
@@ -322,22 +311,7 @@ export function readOnlyPsql(
 }
 
 export async function copyAppSourceIsolated(runtime: OwnedRuntime): Promise<string> {
-  const appDir = path.join(runtime.paths.rootDir, 'app')
-  await fs.mkdir(appDir, { mode: 0o700 })
-  const args = ['-a']
-  for (const exclude of RSYNC_EXCLUDES) args.push('--exclude', exclude)
-  args.push(`${MATRIX_REPO_ROOT}/`, appDir)
-  await runChild(
-    '/usr/bin/rsync',
-    args,
-    MATRIX_REPO_ROOT,
-    { PATH: process.env.PATH ?? '/usr/bin:/bin' },
-    path.join(runtime.paths.logsDir, 'rsync.log'),
-    600_000,
-  )
-  await fs.symlink(path.join(MATRIX_REPO_ROOT, 'node_modules'), path.join(appDir, 'node_modules'), 'dir')
-  await fs.mkdir(path.join(appDir, 'uploads'), { recursive: true })
-  return appDir
+  return copyAppSource(MATRIX_REPO_ROOT, runtime, 600_000)
 }
 
 async function applyAndVerifyPartialUniqueIndexes(

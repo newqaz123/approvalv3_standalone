@@ -354,7 +354,13 @@ describe('matrix runtime safety policy (no resources started)', () => {
 
   it('rsync exclusions and matrix-forbidden ports match the reviewed policy', async () => {
     const { RSYNC_EXCLUDES, MATRIX_FORBIDDEN_PORTS } = await import('../support/native/rejection-recovery-runtime')
-    for (const required of ['.env*', '.next', 'node_modules', 'uploads', '.git', '.worktrees', 'worktrees', 'test-results', 'playwright-report', 'graphify-out', 'scratch']) {
+    for (const required of [
+      '.env*', '.next', 'node_modules', 'uploads', '.git', '.worktrees', 'worktrees',
+      'test-results', 'playwright-report', 'graphify-out', 'scratch',
+      '/backups/', '/deploy/', '/presentation-output/', '/.local-runtime/', '/.pi/',
+      '/.pi-subagents/', '/.superpowers/', '/.planning/', '/.claude/', '/.windsurf/',
+      '/.playwright-mcp/', '/failures/', '/tsconfig.tsbuildinfo',
+    ]) {
       assert.ok((RSYNC_EXCLUDES as readonly string[]).includes(required), `missing rsync exclusion ${required}`)
     }
     for (const port of [3100, 5432, 50666]) {
