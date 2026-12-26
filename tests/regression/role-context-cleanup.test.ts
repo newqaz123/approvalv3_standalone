@@ -63,9 +63,10 @@ describe('role-free request action context', () => {
   it('removes the router-only department lookup while preserving navigation eligibility', () => {
     const router = readFileSync('src/components/requests/request-modal-router.tsx', 'utf8')
     assert.doesNotMatch(router, /userDepartmentType|userDepartmentId|fetch\("\/api\/user\/department"\)/)
+    assert.match(readFileSync('src/components/navigation/authenticated-navigation.tsx', 'utf8'), /\/api\/user\/department/)
     for (const path of ['src/components/navigation/navbar.tsx', 'src/components/mobile/mobile-nav.tsx']) {
       const navigation = readFileSync(path, 'utf8')
-      assert.match(navigation, /\/api\/user\/department/)
+      assert.doesNotMatch(navigation, /\/api\/user\/department/)
       assert.match(navigation, /canWorkOnSolutions/)
     }
   })

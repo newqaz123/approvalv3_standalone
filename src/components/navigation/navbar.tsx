@@ -1,6 +1,6 @@
 "use client";
 
-import { useSession } from "next-auth/react";
+import type { NavigationProps } from "./authenticated-navigation";
 import Link from "next/link";
 import {
 	FileText,
@@ -18,7 +18,6 @@ import { NotificationBell } from "@/components/notifications/notification-bell";
 import { AUTHENTICATED_SHELL_CLASS } from "@/lib/authenticated-shell";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "@/lib/i18n/client";
-import { useState, useEffect } from "react";
 
 const NAV_LINK_BASE =
 	"flex items-center gap-2 min-h-[44px] rounded-md px-2.5 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2";
@@ -32,19 +31,17 @@ function navLinkClass(isActive: boolean) {
 	);
 }
 
-export function Navbar({ showBudgetMonitor = false }: { showBudgetMonitor?: boolean }) {
+export function Navbar({
+	user,
+	showBudgetMonitor,
+	pendingCount,
+	canWorkOnSolutions,
+	departmentName,
+}: NavigationProps & { departmentName: string | null }) {
 	const t = useTranslations();
-	const { data: session } = useSession();
-	const user = session?.user;
 	const pathname = usePathname();
-	const [pendingCount, setPendingCount] = useState(0);
-	const [departmentName, setDepartmentName] = useState<string | null>(null);
-
 	const userRole = user?.role || null;
 	const isAdmin = userRole === "admin";
-	// Engineering menu follows the unit "Can work on solutions" flag (from
-	// /api/user/department), never the user role.
-	const [canWorkOnSolutions, setCanWorkOnSolutions] = useState(false);
 	const isEngineering = canWorkOnSolutions;
 	const isRequestsActive = pathname === "/requests";
 	const isMyActionsActive = pathname === "/requests/my-actions";
@@ -53,66 +50,6 @@ export function Navbar({ showBudgetMonitor = false }: { showBudgetMonitor?: bool
 	const isDashboardActive = pathname === "/dashboard";
 	const isEngineeringActive = Boolean(pathname?.startsWith("/engineering"));
 	const isAdminActive = Boolean(pathname?.startsWith("/admin"));
-
-	useEffect(() => {
-		if (!user?.id) {
-			setPendingCount(0);
-			return;
-		}
-
-		async function fetchPendingCount() {
-			try {
-				const response = await fetch("/api/actions/pending-count");
-				if (response.ok) {
-					const data = await response.json();
-					setPendingCount(data.count || 0);
-				}
-			} catch (error) {
-				console.error("Failed to fetch pending count:", error);
-			}
-		}
-
-		fetchPendingCount();
-
-		window.addEventListener(
-			"approvalapp:request-data-changed",
-			fetchPendingCount,
-		);
-
-		const interval = setInterval(fetchPendingCount, 30000);
-		return () => {
-			window.removeEventListener(
-				"approvalapp:request-data-changed",
-				fetchPendingCount,
-			);
-			clearInterval(interval);
-		};
-	}, [user?.id]);
-
-	// Department name for the secondary user line. Read-only lookup keyed to the
-	// signed-in user, mirroring the pending-count fetch pattern above.
-	useEffect(() => {
-		if (!user?.id) {
-			setDepartmentName(null);
-			setCanWorkOnSolutions(false);
-			return;
-		}
-
-		async function fetchDepartmentName() {
-			try {
-				const response = await fetch("/api/user/department");
-				if (response.ok) {
-					const data = await response.json();
-					setDepartmentName(data?.name ?? null);
-					setCanWorkOnSolutions(data?.canWorkOnSolutions === true);
-				}
-			} catch (error) {
-				console.error("Failed to fetch user department:", error);
-			}
-		}
-
-		fetchDepartmentName();
-	}, [user?.id]);
 
 	return (
 		<nav aria-label={t("nav.main")} className="border-b bg-white">

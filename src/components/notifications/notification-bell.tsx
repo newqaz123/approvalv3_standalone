@@ -5,6 +5,7 @@ import { useTranslations } from '@/lib/i18n/client'
 import { Bell } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
+import { pollWhileVisible } from '@/components/navigation/poll-while-visible'
 import { NotificationList } from './notification-list'
 import { RequestModalRouter } from '@/components/requests/request-modal-router'
 import {
@@ -73,15 +74,12 @@ export function NotificationBell({ userId }: NotificationBellProps) {
     }
 
     retryLoad.current = () => { void fetchNotifications() }
-    void fetchNotifications()
-
-    const interval = setInterval(() => {
-      void fetchNotifications()
-    }, 30000)
+    // This bell lives in the desktop-only (lg) navigation.
+    const stopPolling = pollWhileVisible(fetchNotifications, window.matchMedia('(min-width: 1024px)'))
     return () => {
       cancelled = true
       retryLoad.current = null
-      clearInterval(interval)
+      stopPolling()
     }
   }, [userId])
 

@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useSession } from 'next-auth/react'
+import type { NavigationProps } from '@/components/navigation/authenticated-navigation'
 import { LayoutDashboard, FileText, Bell, BarChart3, WalletCards, Wrench, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useScrollDirection } from '@/hooks/use-scroll-direction'
@@ -44,17 +44,11 @@ const adminTab: Tab = { label: 'nav.admin', href: '/admin', icon: Settings, matc
  * Visible only on mobile breakpoints (< lg).
  * Auto-hides when scrolling down unless it has focus or the menu is open.
  */
-export function MobileNav({ showBudgetMonitor = false }: { showBudgetMonitor?: boolean }) {
+export function MobileNav({ user, showBudgetMonitor, pendingCount, canWorkOnSolutions }: NavigationProps) {
   const t = useTranslations()
   const pathname = usePathname()
-  const { data: session } = useSession()
-  const user = session?.user
   const isVisible = useScrollDirection()
   const [menuOpen, setMenuOpen] = useState(false)
-  const [pendingCount, setPendingCount] = useState(0)
-  // Engineering tab follows the unit "Can work on solutions" flag (from
-  // /api/user/department), never the user role.
-  const [canWorkOnSolutions, setCanWorkOnSolutions] = useState(false)
   const isEngineering = canWorkOnSolutions
   const isAdmin = user?.role === 'admin'
   const baseTabs = isEngineering ? engineeringTabs : tabs
@@ -64,58 +58,6 @@ export function MobileNav({ showBudgetMonitor = false }: { showBudgetMonitor?: b
   const labelVisibleClass = isAdmin
     ? 'min-[880px]:not-sr-only min-[880px]:whitespace-nowrap'
     : 'md:not-sr-only md:whitespace-nowrap'
-
-  useEffect(() => {
-    if (!user?.id) {
-      setCanWorkOnSolutions(false)
-      return
-    }
-
-    async function fetchSolutionWorkEligibility() {
-      try {
-        const response = await fetch('/api/user/department')
-        if (response.ok) {
-          const data = await response.json()
-          setCanWorkOnSolutions(data?.canWorkOnSolutions === true)
-        }
-      } catch (error) {
-        console.error('Failed to fetch user unit:', error)
-      }
-    }
-
-    fetchSolutionWorkEligibility()
-  }, [user?.id])
-
-  // Fetch pending actions count for badge
-  useEffect(() => {
-    if (!user?.id) {
-      setPendingCount(0)
-      return
-    }
-
-    async function fetchPendingCount() {
-      try {
-        const response = await fetch('/api/actions/pending-count')
-        if (response.ok) {
-          const data = await response.json()
-          setPendingCount(data.count || 0)
-        }
-      } catch (error) {
-        console.error('Failed to fetch pending count:', error)
-      }
-    }
-
-    fetchPendingCount()
-
-    window.addEventListener('approvalapp:request-data-changed', fetchPendingCount)
-
-    // Refresh every 30 seconds
-    const interval = setInterval(fetchPendingCount, 30000)
-    return () => {
-      window.removeEventListener('approvalapp:request-data-changed', fetchPendingCount)
-      clearInterval(interval)
-    }
-  }, [user?.id])
 
   return (
     <nav

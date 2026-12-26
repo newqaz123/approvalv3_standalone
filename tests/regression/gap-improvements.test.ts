@@ -110,24 +110,19 @@ describe("Gapforimprove regressions", () => {
 	it("desktop My Actions navigation shows the pending action count badge", () => {
 		const navbar = read("src/components/navigation/navbar.tsx");
 
-		assert.match(
-			navbar,
-			/const \[pendingCount, setPendingCount\] = useState\(0\)/,
-		);
-		assert.match(navbar, /fetch\(['"]\/api\/actions\/pending-count['"]\)/);
-		assert.match(navbar, /setInterval\(fetchPendingCount, 30000\)/);
-		assert.match(navbar, /approvalapp:request-data-changed/);
 		assert.match(navbar, /pendingCount > 0/);
 		assert.match(navbar, /pendingCount > 9 \? ['"]9\+['"] : pendingCount/);
 		assert.match(navbar, /bg-red-500/);
 	});
 
-	it("mobile My Actions navigation refreshes the pending badge after request actions", () => {
-		const mobileNav = read("src/components/mobile/mobile-nav.tsx");
-
-		assert.match(mobileNav, /fetch\('\/api\/actions\/pending-count'\)/);
-		assert.match(mobileNav, /setInterval\(fetchPendingCount, 30000\)/);
-		assert.match(mobileNav, /approvalapp:request-data-changed/);
+	it("both pending badges get their count from the shared navigation", () => {
+		const shared = read("src/components/navigation/authenticated-navigation.tsx");
+		assert.match(shared, /approvalapp:request-data-changed/);
+		for (const path of ["src/components/mobile/mobile-nav.tsx", "src/components/navigation/navbar.tsx"]) {
+			const source = read(path);
+			assert.match(source, /pendingCount > 0/);
+			assert.doesNotMatch(source, /pending-count|setInterval/);
+		}
 	});
 
 	it("engineering dashboard sends plain request objects to client tabs", () => {
