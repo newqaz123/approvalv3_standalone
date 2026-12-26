@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { copyAppSource, RSYNC_EXCLUDES } from './copy-app-source'
 import {
   assertOwnedLoopbackDatabaseTarget,
   createSafeRunPlan,
@@ -191,32 +192,6 @@ async function exists(target: string): Promise<boolean> {
 // runChild/spawnApp/stopAppProcess/waitForHttpReady live in ./runner-lifecycle
 // (import-safe) so their safety behavior can be regression-tested without
 // executing this runner's main().
-
-const RSYNC_EXCLUDES = [
-  '.env*',
-  '.next',
-  'node_modules',
-  'uploads',
-  '.git',
-  '.worktrees',
-  'worktrees',
-  'test-results',
-  'playwright-report',
-  'graphify-out',
-  'scratch',
-] as const
-
-async function copyAppSource(runtime: OwnedRuntime): Promise<string> {
-  const appDir = path.join(runtime.paths.rootDir, 'app')
-  await fs.mkdir(appDir, { mode: 0o700 })
-  const args = ['-a']
-  for (const exclude of RSYNC_EXCLUDES) args.push('--exclude', exclude)
-  args.push(`${REPO_ROOT}/`, appDir)
-  await runChild('/usr/bin/rsync', args, REPO_ROOT, { PATH: process.env.PATH ?? '/usr/bin:/bin' }, path.join(runtime.paths.logsDir, 'rsync.log'), 300_000)
-  await fs.symlink(path.join(REPO_ROOT, 'node_modules'), path.join(appDir, 'node_modules'), 'dir')
-  await fs.mkdir(path.join(appDir, 'uploads'), { recursive: true })
-  return appDir
-}
 
 async function applyPartialUniqueIndexes(runtime: OwnedRuntime): Promise<void> {
   // These are exactly the hand-appended partial unique indexes the disposable
@@ -670,7 +645,7 @@ async function main(): Promise<void> {
         mail: { mode: 'LOOPBACK_CAPTURE', host: '127.0.0.1', port: runtime.ports.mailPort, fallbackTransport: 'DISABLED' },
       })
 
-      appDir = await copyAppSource(runtime)
+      appDir = await copyAppSource(REPO_ROOT, runtime, 300_000)
       log(`isolated app copy at ${appDir}`)
       await pushOwnedSchema(runtime, appDir)
       log('schema pushed with prisma db push (fresh owned DB only — no migrations run)')
