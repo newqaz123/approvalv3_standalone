@@ -5,6 +5,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
+import { loadNavigationDepartment } from '@/lib/navigation-department'
 import { isActorSolutionWorker, type SolutionWorkActorDb } from '@/lib/solution-work-actor'
 
 const read = (path: string) => readFileSync(path, 'utf8')
@@ -78,6 +79,31 @@ describe('isActorSolutionWorker (unit-flag eligibility)', () => {
   })
 })
 
+describe('navigation department reads', () => {
+  it('loads assignments and units once per request and still checks activity and inheritance', async () => {
+    const reads: string[] = []
+    const db: SolutionWorkActorDb = {
+      async findUser(id) { reads.push('user:' + id); return { isActive: id === 'active' } },
+      async findActiveAssignmentUnitIds(id) { reads.push('assignments:' + id); return ['eng-team'] },
+      async findUnits() { reads.push('units'); return units },
+    }
+    assert.deepEqual(await loadNavigationDepartment(db, 'active'), {
+      id: 'eng-team', name: 'eng-team', unitPathNames: ['eng-team', 'engineering', 'company'], canWorkOnSolutions: true,
+    })
+    assert.deepEqual(reads, ['assignments:active', 'units', 'user:active'])
+    assert.equal((await loadNavigationDepartment(db, 'inactive')).canWorkOnSolutions, false)
+    assert.deepEqual(reads.slice(3), ['assignments:inactive', 'units', 'user:inactive'])
+  })
+
+  it('skips the hierarchy entirely for an unassigned account', async () => {
+    const db = fakeDb({})
+    db.findUnits = async () => assert.fail('unexpected hierarchy read')
+    assert.deepEqual(await loadNavigationDepartment(db, 'missing'), {
+      id: null, name: null, unitPathNames: [], canWorkOnSolutions: false,
+    })
+  })
+})
+
 describe('solution-work surfaces are unit-flag gated, not role gated', () => {
   it('engineering dashboard page gates on isActorSolutionWorker', () => {
     const page = read('src/app/(dashboard)/engineering/page.tsx')
@@ -97,11 +123,10 @@ describe('solution-work surfaces are unit-flag gated, not role gated', () => {
 
   it('Engineering navigation follows the unit flag from /api/user/department', () => {
     const route = read('src/app/api/user/department/route.ts')
-    assert.match(route, /canWorkOnSolutions:\s*await isActorSolutionWorker\(/)
+    assert.match(route, /loadNavigationDepartment\(createSolutionWorkActorDb\(prisma\), session\.user\.id\)/)
     for (const path of ['src/components/navigation/navbar.tsx', 'src/components/mobile/mobile-nav.tsx']) {
       const source = read(path)
       assert.doesNotMatch(source, /role\s*===\s*["']engineering["']/, path)
-      assert.match(source, /\/api\/user\/department/, path)
       assert.match(source, /canWorkOnSolutions/, path)
     }
   })

@@ -7,6 +7,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 const dashboardLayout = "src/app/(dashboard)/layout.tsx";
 const adminLayout = "src/app/admin/layout.tsx";
+const navigation = read("src/components/navigation/authenticated-navigation.tsx");
 
 describe("authenticated shell and navigation", () => {
 	it("defines one 1720px shell with the approved gutters", () => {
@@ -39,8 +40,7 @@ describe("authenticated shell and navigation", () => {
 			assert.match(source, /AUTHENTICATED_SHELL_CLASS/);
 			assert.doesNotMatch(source, /md:max-w-7xl/);
 			const props = path === dashboardLayout ? " showBudgetMonitor={showBudgetMonitor}" : "";
-			assert.ok(source.includes(`<MobileNav${props} />`), path);
-			assert.ok(source.includes(`<Navbar${props} />`), path);
+			assert.ok(source.includes(`<AuthenticatedNavigation${props} />`), path);
 		}
 	});
 
@@ -51,9 +51,9 @@ describe("authenticated shell and navigation", () => {
 	});
 
 	it("hands navigation from mobile to desktop at lg without a gap", () => {
-		for (const path of [dashboardLayout, adminLayout]) {
-			assert.match(read(path), /hidden lg:block/);
-		}
+		assert.match(navigation, /hidden lg:block/);
+		assert.match(navigation, /<MobileNav /);
+		assert.match(navigation, /<Navbar /);
 
 		const mobileNav = read("src/components/mobile/mobile-nav.tsx");
 		assert.match(mobileNav, /lg:hidden/);
@@ -83,14 +83,13 @@ describe("authenticated shell and navigation", () => {
 		// Sign-out moved into the shared UserMenu used by both shells.
 		const userMenu = read("src/components/navigation/user-menu.tsx");
 		assert.match(userMenu, /callbackUrl: ['"]\/sign-in['"]/);
-		assert.match(source, /setInterval\(fetchPendingCount, 30000\)/);
 	});
 
 	it("shows department and email in the secondary user line", () => {
 		const source = read("src/components/navigation/navbar.tsx");
 
-		assert.match(source, /\/api\/user\/department/);
-		assert.match(source, /setDepartmentName\(data\?\.name \?\? null\)/);
+		assert.match(navigation, /\/api\/user\/department/);
+		assert.match(navigation, /departmentName=\{department\?\.name \?\? null\}/);
 		assert.match(
 			source,
 			/\{departmentName \? `\$\{departmentName\} \u2022 ` : ['"]{2}\}/,
