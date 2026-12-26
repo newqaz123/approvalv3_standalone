@@ -26,10 +26,8 @@ export default async function OrganizationPage({
   const t = createTranslator(await getRequestLocale())
   await requireAdmin()
   const params = await searchParams
-  const snapshot = await getOrganizationWorkspaceData()
-  // One canvas at a time: no panel renders the flowchart workspace; the
-  // positions/chains panels replace it instead of stacking above it.
   const panel = params.panel === 'positions' ? 'positions' : params.panel === 'chains' ? 'chains' : null
+  const snapshot = panel === 'chains' ? null : await getOrganizationWorkspaceData()
   const chainsScope = typeof params.scope === 'string' ? params.scope : null
   const chainsPhase = ['REQUEST', 'SOLUTION', 'FINAL'].includes(String(params.phase))
     ? (params.phase as ApprovalPhase)
@@ -54,16 +52,16 @@ export default async function OrganizationPage({
 
       <OrganizationTabs active={panel ?? 'organization'} />
 
-      {panel === 'positions' ? <PositionAdminPanel snapshot={snapshot} /> : null}
+      {snapshot && panel === 'positions' ? <PositionAdminPanel snapshot={snapshot} /> : null}
       {panel === 'chains' ? (
         <ApprovalChainsPanel
           data={await getApprovalChainsData()}
           initialEditor={chainsEditor}
         />
       ) : null}
-      {panel === null && snapshot.companySetup ? (
+      {panel === null && snapshot?.companySetup ? (
         <CompanySetupPanel setup={snapshot.companySetup} />
-      ) : panel === null ? (
+      ) : snapshot && panel === null ? (
         <>
           <CreateUnitDialog units={snapshot.units} />
           <OrganizationWorkspace snapshot={snapshot} />
