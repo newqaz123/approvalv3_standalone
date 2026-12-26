@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { makeArm } from './owned-read-timer'
 import {
   parseOwnedPostmasterPidIdentity,
   verifyT15EObservedStartupBinding,
@@ -99,21 +100,6 @@ describe('verifyT15EObservedStartupBinding (full-generation comparison)', () => 
 })
 
 describe('boundedOwnedRead (deadline-owned read workflow, fake clock/timers)', () => {
-  const makeArm = () => {
-    const armed: Array<{ fired: Promise<void>; cancel(): void; cancelled: boolean }> = []
-    return {
-      armed,
-      arm: (ms: number) => {
-        let release: () => void = () => undefined
-        const fired = new Promise<void>((resolve) => { release = resolve })
-        const timer = { fired, cancelled: false, cancel() { timer.cancelled = true } }
-        armed.push(timer)
-        setTimeout(release, Math.max(ms, 0)) // the owned timer really fires
-        return timer
-      },
-    }
-  }
-
   it('never invokes the read when the deadline is already at/past or non-finite', async () => {
     for (const deadline of [5_000, Number.NaN, Number.POSITIVE_INFINITY]) {
       let invoked = false
@@ -130,13 +116,16 @@ describe('boundedOwnedRead (deadline-owned read workflow, fake clock/timers)', (
   })
 
   it('returns DEADLINE when the read hangs until the timer fires; read result discarded honestly', async () => {
-    const { arm } = makeArm()
-    const result = await boundedOwnedRead({
+    const { arm, armed } = makeArm()
+    const pending = boundedOwnedRead({
       deadlineEpochMs: 5_000,
       clock: { nowEpochMs: () => 1_000 },
       arm,
       read: () => new Promise<string>(() => undefined), // hangs forever
     })
+    assert.deepEqual(armed.map((timer) => timer.ms), [4000])
+    armed[0].fire()
+    const result = await pending
     assert.equal(result.ok, false)
     if (!result.ok) assert.equal(result.category, 'T15E_STDIN_DEADLINE')
   })

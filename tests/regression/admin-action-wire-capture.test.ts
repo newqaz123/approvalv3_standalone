@@ -913,8 +913,10 @@ describe('admin action-wire capture: attachment prioritizes failed and pending r
     }
     const pendingHeaders = deferred<Record<string, string>>()
     page.emitRequest(fakeRequest({ actionId: 'late-pending', url: 'http://127.0.0.1:41060/admin/retention', allHeaders: pendingHeaders.promise }))
-    // Drain the failed/completed work without touching the pending capture.
-    await assert.rejects(capture.settle({ deadlineMs: 5_000 }))
+    // All but the deliberately pending headers settle in microtasks. Take
+    // the timeout snapshot on the next turn, without a five-second sleep.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await assert.rejects(capture.settle({ deadlineMs: 0 }), CaptureSettlementTimeoutError)
     const parsed = JSON.parse(capture.serializeDiagnostics()) as {
       totals: { total: number; completed: number; failed: number; inFlight: number; truncated: number }
       records: Array<{ actionId: string; status: string }>

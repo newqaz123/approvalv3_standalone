@@ -9,26 +9,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { boundedOwnedRead } from '../support/native/postgres-instance'
-
-const makeArm = () => {
-  const armed: Array<{ fired: Promise<void>; cancel(): void; cancelled: boolean; firedFlag: boolean }> = []
-  return {
-    armed,
-    arm: (ms: number) => {
-      let release: () => void = () => undefined
-      const fired = new Promise<void>((resolve) => { release = resolve })
-      const timer = {
-        fired,
-        cancelled: false,
-        firedFlag: false,
-        cancel() { timer.cancelled = true },
-      }
-      armed.push(timer)
-      setTimeout(() => { timer.firedFlag = true; release() }, Math.max(ms, 0))
-      return timer
-    },
-  }
-}
+import { makeArm } from './owned-read-timer'
 
 describe('boundedOwnedRead deadline ownership and containment (Task113)', () => {
   it('uses the deadline captured at entry: mutating input.deadline cannot extend the budget', async () => {
@@ -112,17 +93,20 @@ describe('boundedOwnedRead deadline ownership and containment (Task113)', () => 
   it('consumes a deferred read rejection after the deadline won, leaving no active timer', async () => {
     const { armed, arm } = makeArm()
     let rejectRead: (error: Error) => void = () => undefined
-    const result = await boundedOwnedRead({
+    const pending = boundedOwnedRead({
       deadlineEpochMs: 5_000,
       clock: { nowEpochMs: () => 1_000 },
       arm,
       read: () => new Promise<string>((_, reject) => { rejectRead = reject }),
     })
+    assert.deepEqual(armed.map((timer) => timer.ms), [4000])
+    armed[0].fire()
+    const result = await pending
     assert.equal(result.ok, false)
     if (!result.ok) assert.equal(result.category, 'T15E_STDIN_DEADLINE')
     rejectRead(new Error('late rejection after deadline')) // must be consumed
-    await new Promise<void>((resolve) => setTimeout(resolve, 10))
-    assert.equal(armed.every((timer) => timer.firedFlag || timer.cancelled), true)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    assert.equal(armed.every((timer) => timer.cancelled), true)
   })
 })
 

@@ -2317,13 +2317,14 @@ describe('RRM-023 readiness — actual resubmit caller with controlled offline d
     }
     async _expect(matcher: string, options?: { isNot?: boolean; timeout?: number }): Promise<{ matches: boolean; received: string; log: string[]; timedOut: boolean }> {
       void matcher
-      if (this.kind === 'opener') this.page.state.openerSamples.push({ timeout: options?.timeout, ready: this.page.state.modalReady })
-      const deadline = Date.now() + (options?.timeout ?? 0)
-      for (;;) {
-        if (this.visibleNow()) return { matches: true, received: this.desc, log: [], timedOut: false }
-        if (Date.now() >= deadline) return { matches: false, received: this.desc, log: [`${this.desc} not visible within the readiness budget`], timedOut: true }
-        await new Promise((r) => setTimeout(r, 10))
+      if (this.kind === 'opener') {
+        this.page.state.openerSamples.push({ timeout: options?.timeout, ready: this.page.state.modalReady })
+        // Only the opener changes asynchronously in this offline page. Advance
+        // to its next event or the actual timeout supplied by Playwright.
+        await this.page.waitForOpener(options?.timeout ?? 0)
       }
+      if (this.visibleNow()) return { matches: true, received: this.desc, log: [], timedOut: false }
+      return { matches: false, received: this.desc, log: [`${this.desc} not visible within the readiness budget`], timedOut: true }
     }
     async isVisible(): Promise<boolean> { return this.visibleNow() }
     async click(): Promise<void> {
@@ -2347,12 +2348,22 @@ describe('RRM-023 readiness — actual resubmit caller with controlled offline d
 
   class FakeRrm023Page {
     readonly state: Rrm023State
+    elapsedMs = 0
     constructor(readonly readyAfterMs: number | null) {
       this.state = {
         modalReady: false, formOpen: false, submitted: false, rowClicked: false,
         openerClicks: 0, submitClicks: 0, editorFills: [], gotos: [], openerSamples: [],
       }
-      if (readyAfterMs !== null) setTimeout(() => { this.state.modalReady = true }, readyAfterMs)
+    }
+    async waitForOpener(timeout: number) {
+      await Promise.resolve()
+      const deadline = this.elapsedMs + timeout
+      if (this.readyAfterMs !== null && this.readyAfterMs <= deadline) {
+        this.elapsedMs = Math.max(this.elapsedMs, this.readyAfterMs)
+        this.state.modalReady = true
+      } else {
+        this.elapsedMs = deadline
+      }
     }
     async goto(url: string): Promise<void> { this.state.gotos.push(url) }
     getByRole(role: string, opts?: { name?: unknown }): Locator {
@@ -2368,20 +2379,28 @@ describe('RRM-023 readiness — actual resubmit caller with controlled offline d
     queryReadOnly?: (sql: string) => Promise<unknown>
     opener?: { openerVisible?: (open: Locator, timeoutMs: number) => Promise<void> }
   }
-  const driveResubmit = (ui: { resubmit: unknown }, page: FakeRrm023Page, readyAfterMs: number | null, deps?: Rrm023DriveDeps): Promise<string> =>
+  const driveResubmit = (ui: { resubmit: unknown }, page: FakeRrm023Page): Promise<string> =>
     (ui.resubmit as unknown as (
       row: MatrixRow, phase: 'REQUEST' | 'SOLUTION', custom: boolean, title: string, baseline: RevisionBaseline, deps?: Rrm023DriveDeps,
     ) => Promise<string>)(row023, 'SOLUTION', false, title023, baseline023, {
       newContext: async () => ({ context: { close: async () => undefined } as unknown as BrowserContext, page: page as unknown as Page, closeContext: async () => undefined }),
       baseUrl: 'http://127.0.0.1:39999',
       queryReadOnly: scriptedReader,
-      ...deps,
     })
+
+  it('still times out when the opener would appear after the supplied budget', async () => {
+    const page = new FakeRrm023Page(6000)
+    const opener = new Locator(page, 'dialog:>>button:Resubmit Solution')
+    await assert.rejects(() => playwrightExpect(opener as unknown as import('@playwright/test').Locator).toBeVisible({ timeout: 5000 }))
+    assert.equal(page.elapsedMs, 5000)
+    assert.equal(page.state.modalReady, false)
+  })
 
   it('waits out deferred readiness, then performs exactly one opener click and submits the form once', async () => {
     const page = new FakeRrm023Page(6000)
     const ui = playwrightMatrixUi({} as Browser, os.tmpdir())
-    const returned = await driveResubmit(ui, page, 6000, {})
+    const returned = await driveResubmit(ui, page)
+    assert.equal(page.elapsedMs, 6000)
     assert.deepEqual(page.state.gotos, ['http://127.0.0.1:39999/requests'])
     assert.ok(page.state.openerSamples.length >= 1, 'the actual caller reached the production opener wait')
     assert.ok(page.state.openerSamples.every((s) => s.timeout === RESUBMIT_OPENER_READINESS_TIMEOUT_MS), 'the 30s readiness budget reaches every production opener wait')
@@ -2403,12 +2422,14 @@ describe('RRM-023 readiness — actual resubmit caller with controlled offline d
     try {
       const page = new FakeRrm023Page(null)
       const ui = playwrightMatrixUi({} as Browser, os.tmpdir())
-      await assert.rejects(() => driveResubmit(ui, page, null, {}), /30000/)
+      await assert.rejects(() => driveResubmit(ui, page), /30000/)
+      assert.equal(page.elapsedMs, 30_000)
       assert.equal(page.state.openerClicks, 0, 'zero opener clicks on permanent timeout')
       assert.equal(page.state.submitClicks, 0, 'zero form submissions on permanent timeout')
       assert.ok(page.state.openerSamples.every((s) => s.timeout === RESUBMIT_OPENER_READINESS_TIMEOUT_MS))
     } finally {
       process.chdir(previousCwd)
+      await fsp.rm(sandbox, { recursive: true, force: true })
     }
   })
 
@@ -2416,7 +2437,7 @@ describe('RRM-023 readiness — actual resubmit caller with controlled offline d
     const page = new FakeRrm023Page(null)
     page.state.formOpen = true
     const ui = playwrightMatrixUi({} as Browser, os.tmpdir())
-    const returned = await driveResubmit(ui, page, null, {})
+    const returned = await driveResubmit(ui, page)
     assert.equal(page.state.openerSamples.length, 0, 'zero opener waits for the pre-opened form')
     assert.equal(page.state.openerClicks, 0, 'zero opener clicks for the pre-opened form')
     assert.equal(page.state.submitClicks, 1)
