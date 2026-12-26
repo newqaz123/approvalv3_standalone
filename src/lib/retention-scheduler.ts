@@ -1,5 +1,5 @@
-import { shouldRunDailyArchive } from '@/lib/retention-policy'
-import { applyRetentionArchive, getResolvedRetentionPolicy, readRetentionSettingsRow } from '@/lib/retention-archive'
+import { resolveRetentionPolicy, shouldRunDailyArchive } from '@/lib/retention-policy'
+import { applyRetentionArchive, readRetentionSettingsRow } from '@/lib/retention-archive'
 import { runStorageAlertCheck } from '@/lib/storage-alert'
 
 const CHECK_EVERY_MS = 60_000
@@ -12,14 +12,16 @@ export function startRetentionArchiveClock() {
 
   const tick = async () => {
     try {
-      const policy = await getResolvedRetentionPolicy()
       const row = await readRetentionSettingsRow()
+      const policy = resolveRetentionPolicy(row)
+      // A missing row or failed read uses the default policy. Still retry the day guard.
+      const dayRow = row ?? await readRetentionSettingsRow()
 
       if (shouldRunDailyArchive({
         archiveEnabled: policy.archiveEnabled,
         hour: policy.archiveHour,
         minute: policy.archiveMinute,
-        lastRunOn: row?.lastArchiveRunOn ?? null,
+        lastRunOn: dayRow?.lastArchiveRunOn ?? null,
         now: new Date(),
       })) {
         const result = await applyRetentionArchive('clock')
