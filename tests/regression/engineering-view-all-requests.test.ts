@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
+import { createFixtureCompiler } from './fixture-script'
 import ts from 'typescript'
 import * as actionPolicy from '@/lib/action-permissions'
 import * as subTaskPolicy from '@/lib/engineering-sub-tasks'
@@ -14,6 +13,9 @@ import {
   type RequestVisibilityActor,
   type RequestVisibilityDb,
 } from '@/lib/request-visibility/scope'
+
+const compileAction = createFixtureCompiler({ esModuleInterop: true })
+const compileView = createFixtureCompiler({ esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX })
 
 const unit = (id: string, parentId: string | null, extra: Partial<OrganizationUnitNode> = {}): OrganizationUnitNode => ({
   id, name: id, parentId, isActive: true, shareRequests: false,
@@ -298,11 +300,8 @@ function actionFixture(status: string, owned = false, assignmentUnitId = 'engine
     '@/lib/attachments/storage': { async deleteAttachmentFile() { effects.deletedBytes++ } },
   }
   function loadActionModule(path: string) {
-    const compiled = ts.transpileModule(readFileSync(path, 'utf8'), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
-    }).outputText
     const module = { exports: {} }
-    runInNewContext(compiled, {
+    compileAction(path).runInNewContext({
       exports: module.exports, module, console,
       require(name: string) {
         assert.ok(name in dependencies, `Unhandled server-action dependency: ${name}`)
@@ -428,11 +427,8 @@ function moduleFixture(request: Record<string, unknown> = {}) {
     '@/server-actions/engineering-sub-tasks': { async getEngineeringSubTaskOptions() { return { stages: [], subcontractors: [] } } },
   }
   function load(path: string) {
-    const compiled = ts.transpileModule(readFileSync(path, 'utf8'), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
-    }).outputText
     const module = { exports: {} }
-    runInNewContext(compiled, {
+    compileView(path).runInNewContext({
       exports: module.exports, module, console, Date, Promise,
       // Real libraries (zod, xlsx, pure helpers) run for real; UI modules are inert.
       require(name: string) {

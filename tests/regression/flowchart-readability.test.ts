@@ -22,11 +22,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { chromium, type Page } from '@playwright/test'
-import esbuild from 'esbuild'
-import postcss from 'postcss'
-import tailwindcss from 'tailwindcss'
-import autoprefixer from 'autoprefixer'
+import type { Page } from '@playwright/test'
+import { buildFlowchartHarness, compiledApplicationCss, newFlowchartPage } from './flowchart-browser'
 import type { AssignmentNode, OrganizationUnitNode, PositionNode, TeamNode } from '@/lib/organization/model'
 import type { WorkspaceSnapshot } from '@/lib/organization/workspace-admin'
 import { OrganizationWorkspace } from '@/components/organization/OrganizationWorkspace'
@@ -147,29 +144,17 @@ function cssRule(source: string, selector: string): string {
   return match[0]
 }
 
-let compiledCssPromise: Promise<string> | null = null
-
-async function compiledApplicationCss(): Promise<string> {
-  if (!compiledCssPromise) {
-    compiledCssPromise = postcss([tailwindcss(), autoprefixer])
-      .process(readFileSync('src/app/globals.css', 'utf8'), { from: 'src/app/globals.css' })
-      .then((result) => result.css)
-  }
-  return compiledCssPromise
-}
-
 async function withWorkspaceDom(frameWidth: string, run: (page: Page) => Promise<void>): Promise<void> {
   const css = await compiledApplicationCss()
   const html = renderWorkspace()
-  const browser = await chromium.launch({ headless: true })
+  const page = await newFlowchartPage({ width: 1280, height: 900 })
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     await page.setContent(`<!DOCTYPE html><html><head><style>${css}</style></head><body>
       <div style="width:${frameWidth};max-width:${frameWidth};">${html}</div>
     </body></html>`)
     await run(page)
   } finally {
-    await browser.close()
+    await page.close()
   }
 }
 
@@ -516,26 +501,13 @@ describe('flowchart zoom', () => {
     // The +/- and Fit behaviors are client state transitions, so this test
     // hydrates the REAL ZoomableFlowchart in chromium via the esbuild harness
     // (offline: no dev server, no database).
-    await esbuild.build({
-      entryPoints: ['tests/regression/fixtures/zoom-harness.ts'],
-      bundle: true,
-      format: 'iife',
-      platform: 'browser',
-      outfile: 'test-results/flowchartread-zoom-harness.js',
-      alias: {
-        '@': `${process.cwd()}/src`,
-        '@/server-actions/organization': `${process.cwd()}/tests/regression/fixtures/server-actions-browser-stub.ts`,
-      },
-      define: { 'process.env.NODE_ENV': '"production"' },
-      logLevel: 'silent',
-    })
-    const browser = await chromium.launch({ headless: true })
+    const content = await buildFlowchartHarness('tests/regression/fixtures/zoom-harness.ts')
+    const page = await newFlowchartPage({ width: 900, height: 900 })
     try {
-      const page = await browser.newPage({ viewport: { width: 900, height: 900 } })
       await page.setContent(`<!DOCTYPE html><html><head><style>${css}</style></head><body>
         <div data-testid="zoom-harness-root" style="width:500px;max-width:500px;"></div>
       </body></html>`)
-      await page.addScriptTag({ path: 'test-results/flowchartread-zoom-harness.js' })
+      await page.addScriptTag({ content })
       await page.waitForSelector('[data-testid="flowchart-zoom-in"]', { timeout: 30_000 })
 
       const natural = await page.evaluate(() => {
@@ -620,7 +592,7 @@ describe('flowchart zoom', () => {
       )
       assert.equal(collapsed.label, labelBefore, 'collapse must not change the zoom scale')
     } finally {
-      await browser.close()
+      await page.close()
     }
   })
 })

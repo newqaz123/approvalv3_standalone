@@ -1,9 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { runInNewContext } from "node:vm";
-import ts from "typescript";
+import { createFixtureCompiler } from "./fixture-script";
 import * as currentInstance from "../../src/lib/approval-engine/current-instance";
 import * as pdfFilename from "../../src/lib/pdf-filename";
 
@@ -258,6 +256,8 @@ type ReportsHarness = {
 	state: { pdfGenerated: boolean; exportUserIds: string[]; pdfData: any };
 };
 
+const compile = createFixtureCompiler();
+
 function loadReportsModule(options: {
 	requireAdmin: () => Promise<string | null>;
   canView?: boolean;
@@ -323,12 +323,8 @@ function loadReportsModule(options: {
 			canUserViewRequest: async () => options.canView ?? false,
 		},
 	};
-	const source = readFileSync(join("src", "server-actions", "reports.ts"), "utf8");
-	const compiled = ts.transpileModule(source, {
-		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-	}).outputText;
 	const moduleExports: Record<string, unknown> = {};
-	runInNewContext(compiled, {
+	compile("src/server-actions/reports.ts").runInNewContext({
 		exports: moduleExports,
 		require: (name: string) => {
 			if (name in dependencies) return dependencies[name];
