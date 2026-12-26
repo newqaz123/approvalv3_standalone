@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
 import type { RequestVisibilityActor } from '@/lib/request-visibility/scope'
 import { unitPathNames, buildUnitSubtreeRequestFilter } from '@/lib/unit-labels'
-import { generateJSONExport, type RequestSnapshot } from '@/lib/export'
+import { AUDIT_SNAPSHOT_SELECT, generateJSONExport } from '@/lib/export'
 import {
   authorizeUnitUsersQuery,
   listActiveUnitSubtreeUsers,
@@ -334,8 +334,10 @@ describe('leftover Prisma department.id consumers rebase onto organizationUnit',
 
     const requestRoute = read('src/app/api/audit/export/request/[requestId]/route.ts')
     const rangeRoute = read('src/app/api/audit/export/date-range/route.ts')
+    assert.equal(AUDIT_SNAPSHOT_SELECT.organizationUnitId, true)
+    assert.ok(!('organizationUnit' in AUDIT_SNAPSHOT_SELECT))
     for (const source of [requestRoute, rangeRoute]) {
-      assert.match(source, /organizationUnit:/)
+      assert.match(source, /select:\s*AUDIT_SNAPSHOT_SELECT\b/)
       assert.match(source, /generateJSONExport\([^\n]+,\s*units/)
       assert.doesNotMatch(source, /department:\s*\{\s*select:\s*\{\s*id:\s*true,\s*name:\s*true/)
     }
@@ -351,7 +353,7 @@ describe('leftover Prisma department.id consumers rebase onto organizationUnit',
         approvals: [],
         fileAttachments: [],
         activities: [],
-      } as unknown as RequestSnapshot],
+      }],
       specUnits,
     )
     const parsed = JSON.parse(json)

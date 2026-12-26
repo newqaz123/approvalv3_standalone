@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth'
 import { getAuditTrailForRequest } from '@/server-actions/audit'
-import { generateCSVExport, generateJSONExport } from '@/lib/export'
-import type { RequestSnapshot } from '@/lib/export'
+import { AUDIT_SNAPSHOT_SELECT, generateCSVExport, generateJSONExport } from '@/lib/export'
 import prisma from '@/lib/prisma'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
 
@@ -53,43 +52,10 @@ export async function GET(
       )
     }
 
-    // For JSON export, get full request snapshot with all related data
     if (format === 'json') {
       const requestSnapshot = await prisma.requests.findUnique({
         where: { id: requestId },
-        include: {
-          requester: true,
-          organizationUnit: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-          approvals: {
-            include: {
-              approver: true,
-            },
-            orderBy: {
-              order: 'asc',
-            },
-          },
-          fileAttachments: {
-            include: {
-              uploadedBy: true,
-            },
-            orderBy: {
-              createdAt: 'desc',
-            },
-          },
-          activities: {
-            include: {
-              user: true,
-            },
-            orderBy: {
-              createdAt: 'desc',
-            },
-          },
-        },
+        select: AUDIT_SNAPSHOT_SELECT,
       })
 
       if (!requestSnapshot) {
@@ -112,7 +78,7 @@ export async function GET(
       }) as OrganizationUnitNode[]
 
       // Generate JSON export
-      const jsonData = generateJSONExport([requestSnapshot as RequestSnapshot], units)
+      const jsonData = generateJSONExport([requestSnapshot], units)
 
       // Return JSON with download headers
       return new Response(jsonData, {

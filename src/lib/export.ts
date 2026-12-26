@@ -1,6 +1,6 @@
 import { Parser } from 'json2csv'
 import { format } from 'date-fns'
-import type { request_activities as RequestActivity, User, requests as Request, request_approvals as RequestApproval, file_attachments as FileAttachment } from '@prisma/client'
+import type { Prisma, request_activities as RequestActivity } from '@prisma/client'
 import { unitPathNames } from '@/lib/unit-labels'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
 
@@ -82,25 +82,49 @@ export interface AuditExportJSON {
   }>
 }
 
-/**
- * Full request snapshot for JSON export with all related data
- */
-export type RequestSnapshot = Request & {
-  requester: User
-  organizationUnit: {
-    id: string
-    name: string
-  } | null
-  approvals: (RequestApproval & {
-    approver: User | null
-  })[]
-  fileAttachments: (FileAttachment & {
-    uploadedBy: User
-  })[]
-  activities: (RequestActivity & {
-    user: User
-  })[]
-}
+// The date range determines which requests qualify. Export their complete history.
+export const AUDIT_SNAPSHOT_SELECT = {
+  id: true,
+  title: true,
+  organizationUnitId: true,
+  createdAt: true,
+  status: true,
+  requester: { select: { id: true, name: true, email: true } },
+  approvals: {
+    orderBy: { order: 'asc' },
+    select: {
+      id: true,
+      approver: { select: { name: true } },
+      order: true,
+      status: true,
+      approvedAt: true,
+      comments: true,
+    },
+  },
+  fileAttachments: {
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      fileName: true,
+      uploadedBy: { select: { name: true } },
+      createdAt: true,
+    },
+  },
+  activities: {
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      createdAt: true,
+      user: { select: { id: true, name: true } },
+      action: true,
+      fromStatus: true,
+      toStatus: true,
+      comments: true,
+    },
+  },
+} as const satisfies Prisma.requestsSelect
+
+export type RequestSnapshot = Prisma.requestsGetPayload<{ select: typeof AUDIT_SNAPSHOT_SELECT }>
 
 /**
  * Generate CSV export from audit activity records
@@ -151,7 +175,7 @@ export function generateCSVExport(activities: AuditActivityRecord[]): string {
  * Generate JSON export from request snapshot
  * Grouped by request with nested arrays
  *
- * @param requests - Array of full request snapshots with related data
+ * @param requests - Request snapshots with ordered audit history
  * @param units - Organization units used by unitPathNames (root-last)
  * @returns JSON string (formatted)
  */

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth'
 import { getAuditTrailForDateRange } from '@/server-actions/audit'
-import { generateCSVExport, generateJSONExport } from '@/lib/export'
-import type { RequestSnapshot } from '@/lib/export'
+import { AUDIT_SNAPSHOT_SELECT, generateCSVExport, generateJSONExport } from '@/lib/export'
 import prisma from '@/lib/prisma'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
 
@@ -84,51 +83,17 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // For JSON export, get full request snapshots for all requests in the activities
     if (format === 'json') {
       // Get unique request IDs from activities (filter out system activities with null requests)
       const requestIds = [...new Set(activities.map((a) => a.request?.id).filter((id): id is string => id !== undefined))]
 
-      // Fetch full snapshots for all requests
       const requestSnapshots = await prisma.requests.findMany({
         where: {
           id: {
             in: requestIds,
           },
         },
-        include: {
-          requester: true,
-          organizationUnit: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-          approvals: {
-            include: {
-              approver: true,
-            },
-            orderBy: {
-              order: 'asc',
-            },
-          },
-          fileAttachments: {
-            include: {
-              uploadedBy: true,
-            },
-            orderBy: {
-              createdAt: 'desc',
-            },
-          },
-          activities: {
-            include: {
-              user: true,
-            },
-            orderBy: {
-              createdAt: 'desc',
-            },
-          },
-        },
+        select: AUDIT_SNAPSHOT_SELECT,
       })
 
       const units = await prisma.organization_units.findMany({
@@ -144,7 +109,7 @@ export async function GET(request: NextRequest) {
       }) as OrganizationUnitNode[]
 
       // Generate JSON export
-      const jsonData = generateJSONExport(requestSnapshots as RequestSnapshot[], units)
+      const jsonData = generateJSONExport(requestSnapshots, units)
 
       // Return JSON with download headers
       return new Response(jsonData, {
