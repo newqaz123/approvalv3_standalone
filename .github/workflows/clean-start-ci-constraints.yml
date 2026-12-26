@@ -15,9 +15,17 @@
 name: clean-start-ci-constraints
 
 on:
+  # PRs test the merge candidate. Avoid also provisioning PostgreSQL for
+  # every push to the source branch. Keep direct main and tag verification.
   push:
+    branches: [main]
+    tags: ['**']
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   constraints:
@@ -76,6 +84,8 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: npm ci
 
       - name: Generate Prisma client

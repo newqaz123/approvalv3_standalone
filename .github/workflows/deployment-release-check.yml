@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Only supersede older builds of the same PR. Release rehearsals run independently.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   project-checks:
     # Run permission and process-group tests as the unprivileged runner on
@@ -22,6 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
 
       - name: Install Linux listener tooling
         run: |
@@ -36,7 +42,7 @@ jobs:
 
       - name: Install browsers for project checks
         run: |
-          npx --no-install playwright install --with-deps chromium
+          npx --no-install playwright install --with-deps --only-shell chromium
           npx --no-install puppeteer browsers install chrome
 
       - name: Generate Prisma client
