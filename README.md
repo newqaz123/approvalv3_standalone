@@ -33,6 +33,23 @@ Open `http://localhost:3000` and sign in:
 - **Email:** `admin@example.com`
 - **Password:** `changeme`
 
+### Local verification
+
+During an edit, run the affected regression files by path. Run the full check before handing off a change.
+
+```bash
+npm run test:regression -- tests/regression/pdf-filename.test.ts
+npm run check
+```
+
+`npm run check` runs TypeScript, the management tests and every top-level
+`tests/regression/*.test.ts` file. The regression step ignores local database
+and SMTP settings, keeps each file in a separate process and uses at most
+four workers by default. Set `REGRESSION_WORKERS=2` on a smaller machine.
+Node caches compiled modules under `node_modules/.cache/approval-regression`
+between runs. Set `NODE_DISABLE_COMPILE_CACHE=1` to opt out. The native and
+database integration suites have their own setup and run separately.
+
 ### Docker development
 
 Use the development Compose file explicitly:
