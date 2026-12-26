@@ -182,61 +182,40 @@ export default async function EngineeringDashboardPage() {
 		"DesignCostEstimationApproval",
 		"FinalApproval",
 	] as const;
-	const totalInPipeline = await prisma.requests.count({
-		where: {
-			AND: [visibilityWhere, { status: { in: [...pipelineStatuses] } }],
-		},
-	});
-
-	const awaitingSolution = await prisma.requests.count({
-		where: {
-			AND: [visibilityWhere, { status: "SentToEngineer" }],
-		},
-	});
-
-	const inApprovalProcess = await prisma.requests.count({
-		where: {
-			AND: [visibilityWhere, { status: "DesignCostEstimationApproval" }],
-		},
-	});
-
 	const startOfYesterday = new Date();
 	startOfYesterday.setDate(startOfYesterday.getDate() - 1);
 	startOfYesterday.setHours(0, 0, 0, 0);
 
-	const [totalInPipelineDelta, awaitingSolutionDelta, inApprovalProcessDelta] =
-		await Promise.all([
-			prisma.requests.count({
-				where: {
-					AND: [
-						visibilityWhere,
-						{
-							status: { in: [...pipelineStatuses] },
-							createdAt: { gte: startOfYesterday },
-						},
-					],
-				},
-			}),
-			prisma.requests.count({
-				where: {
-					AND: [
-						visibilityWhere,
-						{ status: "SentToEngineer", createdAt: { gte: startOfYesterday } },
-					],
-				},
-			}),
-			prisma.requests.count({
-				where: {
-					AND: [
-						visibilityWhere,
-						{
-							status: "DesignCostEstimationApproval",
-							createdAt: { gte: startOfYesterday },
-						},
-					],
-				},
-			}),
-		]);
+	const getPipelineStats = async (since?: Date) => {
+		const groups = await prisma.requests.groupBy({
+			by: ["status"],
+			_count: true,
+			where: {
+				AND: [
+					visibilityWhere,
+					{
+						status: { in: [...pipelineStatuses] },
+						...(since ? { createdAt: { gte: since } } : {}),
+					},
+				],
+			},
+		});
+		const counts = new Map(groups.map(({ status, _count }) => [status, _count]));
+		return {
+			totalInPipeline: groups.reduce((total, group) => total + group._count, 0),
+			awaitingSolution: counts.get("SentToEngineer") ?? 0,
+			inApprovalProcess: counts.get("DesignCostEstimationApproval") ?? 0,
+		};
+	};
+
+	const [
+		{ totalInPipeline, awaitingSolution, inApprovalProcess },
+		{
+			totalInPipeline: totalInPipelineDelta,
+			awaitingSolution: awaitingSolutionDelta,
+			inApprovalProcess: inApprovalProcessDelta,
+		},
+	] = await Promise.all([getPipelineStats(), getPipelineStats(startOfYesterday)]);
 
 	return (
 		<div className="space-y-6">
