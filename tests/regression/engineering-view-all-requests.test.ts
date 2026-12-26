@@ -39,6 +39,8 @@ function matches(row: Record<string, unknown>, where: unknown): boolean {
     if (value && typeof value === 'object') {
       const condition = value as Record<string, unknown>
       if ('in' in condition) return Array.isArray(condition.in) && condition.in.includes(row[key])
+      const field = row[key]
+      if (condition.gte instanceof Date) return field instanceof Date && field >= condition.gte
       if ('some' in condition) return Array.isArray(row[key]) && (row[key] as Record<string, unknown>[]).some((item) => matches(item, condition.some))
       return row[key] !== null && typeof row[key] === 'object' && matches(row[key] as Record<string, unknown>, condition)
     }
@@ -391,13 +393,20 @@ describe('read-only grant at server-action boundaries', () => {
 function moduleFixture(request: Record<string, unknown> = {}) {
   const data = fixture({ request: { budgetCodeId: 'code-1', workRequisitionReceived: false, subTasks: [], ...request } })
   const effects = { requestWrites: 0, codeWrites: 0, codeCreates: 0 }
-  const wheres: { findMany: unknown[]; count: unknown[] } = { findMany: [], count: [] }
+  const wheres: { findMany: unknown[]; groupBy: unknown[] } = { findMany: [], groupBy: [] }
+  const workload: { status: string; createdAt: Date; isArchived?: boolean; isDeleted?: boolean }[] = []
   const code = { id: 'code-1', code: 'BC1', createdById: 'someone-else' }
   const prisma = {
     requests: {
       async findFirst({ where }: { where: unknown }) { return matches(data.request, where) ? { id: data.request.id } : null },
       async findMany({ where }: { where: unknown }) { wheres.findMany.push(where); return [] },
-      async count({ where }: { where: unknown }) { wheres.count.push(where); return 0 },
+      async groupBy({ where, by, _count }: { where: unknown; by: string[]; _count: boolean }) {
+        assert.deepEqual([...by], ['status'])
+        assert.equal(_count, true)
+        wheres.groupBy.push(where)
+        const rows = workload.filter(row => matches({ ...data.request, ...row }, where))
+        return Array.from(Map.groupBy(rows, row => row.status), ([status, group]) => ({ status, _count: group.length }))
+      },
       async update() { effects.requestWrites++ },
     },
     budget_codes: {
@@ -440,7 +449,7 @@ function moduleFixture(request: Record<string, unknown> = {}) {
     }, { filename: path })
     return module.exports as Record<string, (...args: any[]) => Promise<any>>
   }
-  return { ...data, effects, wheres, load }
+  return { ...data, effects, wheres, workload, load }
 }
 
 describe('view-all grant covers budget monitor edits', () => {
@@ -495,12 +504,50 @@ describe('view-all grant covers budget monitor edits', () => {
 describe('Engineering dashboard work queue covers the sub-task stages', () => {
   const page = 'src/app/(dashboard)/engineering/page.tsx'
 
+  async function metrics(load: ReturnType<typeof moduleFixture>['load']) {
+    const view = await load(page).default()
+    return [...view.props.children[1].props.children].map(({ props }) => [props.value, props.deltaValue])
+  }
+
+  it('groups visible pipeline work for all time and since local midnight yesterday', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 2, 9, 0, 30) })
+    const midnight = new Date(2026, 2, 8)
+    const before = new Date(midnight.getTime() - 1)
+    const { db, wheres, workload, load } = moduleFixture()
+    workload.push(
+      { status: 'SentToEngineer', createdAt: before },
+      { status: 'SentToEngineer', createdAt: midnight },
+      { status: 'DesignCostEstimationApproval', createdAt: before },
+      { status: 'SendBackToRequester', createdAt: new Date() },
+      { status: 'FinalApproval', createdAt: new Date(2026, 2, 10) },
+      { status: 'Completed', createdAt: midnight },
+      { status: 'SentToEngineer', createdAt: midnight, isArchived: true },
+      { status: 'FinalApproval', createdAt: midnight, isDeleted: true },
+    )
+    assert.deepEqual(await metrics(load), [[5, 3], [2, 1], [1, 0]])
+    const workScope = await buildRequestVisibilityWhere(db, {
+      userId: 'engineer', includeArchived: false, includeEngineeringViewAll: false, includeSubTaskWork: true,
+    })
+    const status = { in: ['SentToEngineer', 'SendBackToRequester', 'DesignCostEstimationApproval', 'FinalApproval'] }
+    assert.deepEqual(structuredClone(wheres.groupBy), [
+      { AND: [workScope, { status }] },
+      { AND: [workScope, { status, createdAt: { gte: midnight } }] },
+    ])
+  })
+
+  it('shows zero for missing statuses and empty results', async () => {
+    const { workload, load } = moduleFixture()
+    assert.deepEqual(await metrics(load), [[0, 0], [0, 0], [0, 0]])
+    workload.push({ status: 'DesignCostEstimationApproval', createdAt: new Date() })
+    assert.deepEqual(await metrics(load), [[1, 1], [0, 0], [1, 1]])
+  })
+
   for (const status of ['FinalApproval', 'SendBackToRequester']) {
     it(`lists a foreign ${status} request in Follow up work and the pipeline count`, async () => {
       const { request, wheres, load } = moduleFixture({ status })
       await load(page).default()
       assert.equal(matches(request, wheres.findMany[0]), true)
-      assert.equal(matches(request, wheres.count[0]), true)
+      assert.equal(matches(request, wheres.groupBy[0]), true)
     })
   }
 
@@ -509,13 +556,13 @@ describe('Engineering dashboard work queue covers the sub-task stages', () => {
     assert.equal(await canViewRequestByPredicate(db, 'engineer', 'foreign-request'), true)
     await load(page).default()
     assert.equal(matches(request, wheres.findMany[0]), false)
-    assert.equal(matches(request, wheres.count[0]), false)
+    assert.equal(matches(request, wheres.groupBy[0]), false)
   })
 
   it('keeps an already-visible request in Follow up work and the pipeline count', async () => {
     const { request, wheres, load } = moduleFixture({ status: 'FinalApproval', requesterId: 'engineer' })
     await load(page).default()
     assert.equal(matches(request, wheres.findMany[0]), true)
-    assert.equal(matches(request, wheres.count[0]), true)
+    assert.equal(matches(request, wheres.groupBy[0]), true)
   })
 })
