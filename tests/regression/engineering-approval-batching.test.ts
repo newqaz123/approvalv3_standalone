@@ -51,21 +51,22 @@ async function run(ids: string[]) {
       },
     },
     solution_approvals: {
-      findMany({ where, orderBy }: { where: { solutionId: string }, orderBy: unknown }) {
+      findMany({ where, orderBy, select }: { where: unknown, orderBy: unknown, select: Record<string, boolean> }) {
         calls.pending++
-        assert.deepEqual(structuredClone(where), { solutionId: where.solutionId, status: 'pending', OR: CURRENT_INSTANCE_ROW_FILTER })
+        assert.deepEqual(structuredClone(where), { solutionId: { in: ids }, status: 'pending', OR: CURRENT_INSTANCE_ROW_FILTER })
         assert.deepEqual(structuredClone(orderBy), { order: 'asc' })
-        return pending.filter(r => r.solutionId === where.solutionId).sort((a, b) => a.order - b.order)
+        return pending.filter(r => ids.includes(r.solutionId)).sort((a, b) => a.order - b.order)
+          .map(r => Object.fromEntries(Object.entries(r).filter(([key]) => select[key])))
       },
-      count({ where }: { where: { solutionId: string, order: { lt: number } } }) {
-        calls.blockers++
-        return pending.filter(r => r.solutionId === where.solutionId && r.order < where.order.lt).length
-      },
+      count() { calls.blockers++; return 0 },
     },
     approval_candidate_group_members: {
-      findFirst({ where }: { where: { candidateGroupId: string, userId: string } }) {
+      findMany({ where, select }: { where: { candidateGroupId: { in: string[] }, userId: string }, select: unknown }) {
         calls.membership++
-        return members.find(m => m.userId === where.userId && m.candidateGroupId === where.candidateGroupId)
+        assert.equal(where.userId, userId)
+        assert.deepEqual([...where.candidateGroupId.in].sort(), ['empty', 'ours', 'theirs'])
+        assert.deepEqual(structuredClone(select), { candidateGroupId: true })
+        return members.filter(m => m.userId === where.userId && where.candidateGroupId.in.includes(m.candidateGroupId))
       },
     },
   }
@@ -94,15 +95,16 @@ test('Engineering preserves solution order and picks the first eligible tied min
     expected('legacy', 'custom', 1, userId, true),
     expected('direct', 'assigned', 2, userId, false),
   ] })
-  assert.deepEqual(calls, { pending: 6, blockers: 12, membership: 5 })
+  // The same fixture previously made 6 pending reads, 12 blocker counts and 5 membership reads.
+  assert.deepEqual(calls, { pending: 1, blockers: 0, membership: 1 })
 })
 
 test('Engineering skips reads for empty solution and snapshot group sets', async () => {
   assert.deepEqual(await run([]), {
     result: { needsSolution: [], needsApproval: [] }, calls: { pending: 0, blockers: 0, membership: 0 },
   })
-  assert.deepEqual((await run(['legacy'])).calls, { pending: 1, blockers: 1, membership: 0 })
+  assert.deepEqual((await run(['legacy'])).calls, { pending: 1, blockers: 0, membership: 0 })
   assert.deepEqual(await run(['blocked']), {
-    result: { needsSolution: [], needsApproval: [] }, calls: { pending: 1, blockers: 3, membership: 0 },
+    result: { needsSolution: [], needsApproval: [] }, calls: { pending: 1, blockers: 0, membership: 0 },
   })
 })

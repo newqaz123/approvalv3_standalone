@@ -1776,8 +1776,6 @@ export async function getRequestsNeedingEngineeringAction(): Promise<NeedsAction
     }))
 
   // Category 2: Solutions needing user's approval
-  // For custom chains: requiredApproverId === userId AND status === pending AND all previous orders approved
-  // For snapshot groups: current-instance candidate membership AND status === pending AND all previous orders approved
   const needsApproval = await prisma.solutions.findMany({
     where: {
       request: {
@@ -1801,73 +1799,76 @@ export async function getRequestsNeedingEngineeringAction(): Promise<NeedsAction
     },
   })
 
-  // Filter approvals that need this user's action
-  const needsApprovalFiltered = []
-
-  for (const solution of needsApproval) {
-    // Get pending approvals for this solution
-    const pendingApprovals = await prisma.solution_approvals.findMany({
-      where: {
-        solutionId: solution.id,
-        status: 'pending',
-        OR: [...CURRENT_INSTANCE_ROW_FILTER],
-      },
-      orderBy: {
-        order: 'asc',
-      },
-    })
-
-    // Find the next actionable approval (first in sequence with no pending before it)
-    for (const approval of pendingApprovals) {
-      // Check if there are any pending approvals before this one
-      const blockingApprovals = await prisma.solution_approvals.count({
+  // An earlier pending row blocks later orders even when assigned to someone else.
+  const solutionIds = needsApproval.map(solution => solution.id)
+  const pendingApprovals = solutionIds.length
+    ? await prisma.solution_approvals.findMany({
         where: {
-          solutionId: solution.id,
-          order: { lt: approval.order },
+          solutionId: { in: solutionIds },
           status: 'pending',
           OR: [...CURRENT_INSTANCE_ROW_FILTER],
         },
+        orderBy: { order: 'asc' },
+        select: {
+          id: true,
+          solutionId: true,
+          order: true,
+          status: true,
+          routingMode: true,
+          requiredApproverId: true,
+          candidateGroupId: true,
+        },
       })
+    : []
 
-      if (blockingApprovals === 0) {
-        // This is the next actionable approval. SNAPSHOT_GROUP uses persisted
-        // candidate membership, never a live requiredLevel match.
-        const snapshotGroupId = approval.routingMode === 'SNAPSHOT_GROUP' ? approval.candidateGroupId : null
-        const isSnapshotMember =
-          snapshotGroupId !== null &&
-          Boolean(
-            await prisma.approval_candidate_group_members.findFirst({
-              where: { candidateGroupId: snapshotGroupId, userId },
-              select: { userId: true },
-            }),
-          )
-        const isForUser =
-          Boolean(isSnapshotMember) ||
-          (approval.requiredApproverId === userId)
+  // Rows are ascending, so retain every tie at each solution's first pending order.
+  const firstPendingBySolution = new Map<string, typeof pendingApprovals>()
+  const snapshotGroupIds = new Set<string>()
+  for (const approval of pendingApprovals) {
+    const tied = firstPendingBySolution.get(approval.solutionId)
+    if (tied && tied[0].order !== approval.order) continue
+    if (tied) tied.push(approval)
+    else firstPendingBySolution.set(approval.solutionId, [approval])
 
-        if (isForUser) {
-          needsApprovalFiltered.push({
-            request: solution.request,
-            solution: {
-              id: solution.id,
-              costEstimate: Number(solution.costEstimate),
-              currency: solution.currency,
-              submittedAt: solution.submittedAt,
-              submittedBy: solution.submittedBy,
-            },
-            approval: {
-              id: approval.id,
-              status: approval.status,
-              order: approval.order,
-              requiredLevel: approval.order,
-              requiredApproverId: approval.requiredApproverId,
-              isCustomChain: approval.routingMode === 'CUSTOM_PERSON',
-            },
-          })
-          break // Only add one approval per solution
-        }
-      }
+    if (approval.routingMode === 'SNAPSHOT_GROUP' && approval.candidateGroupId !== null) {
+      snapshotGroupIds.add(approval.candidateGroupId)
     }
+  }
+
+  const memberships = snapshotGroupIds.size
+    ? await prisma.approval_candidate_group_members.findMany({
+        where: { candidateGroupId: { in: [...snapshotGroupIds] }, userId },
+        select: { candidateGroupId: true },
+      })
+    : []
+  const memberGroupIds = new Set(memberships.map(member => member.candidateGroupId))
+
+  const needsApprovalFiltered = []
+  for (const solution of needsApproval) {
+    const approval = firstPendingBySolution.get(solution.id)?.find(row =>
+      row.requiredApproverId === userId ||
+      (row.routingMode === 'SNAPSHOT_GROUP' && row.candidateGroupId !== null && memberGroupIds.has(row.candidateGroupId)),
+    )
+    if (!approval) continue
+
+    needsApprovalFiltered.push({
+      request: solution.request,
+      solution: {
+        id: solution.id,
+        costEstimate: Number(solution.costEstimate),
+        currency: solution.currency,
+        submittedAt: solution.submittedAt,
+        submittedBy: solution.submittedBy,
+      },
+      approval: {
+        id: approval.id,
+        status: approval.status,
+        order: approval.order,
+        requiredLevel: approval.order,
+        requiredApproverId: approval.requiredApproverId,
+        isCustomChain: approval.routingMode === 'CUSTOM_PERSON',
+      },
+    })
   }
 
   return {
