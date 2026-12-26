@@ -104,13 +104,15 @@ export async function getAnalyticsData(filters: AnalyticsFilters): Promise<Analy
     ],
   }
 
+  const summaryPromise = fetchSummaryMetrics(whereClause)
+
   // Fetch all data sources in parallel to eliminate waterfalls
   const [pipeline, departments, timeMetrics, summary, prevSummary, engineeringResolutionTrend, bottlenecks, engineeringMetrics, departmentSpeeds] = await Promise.all([
     fetchPipelineData(whereClause),
     fetchDepartmentData(whereClause),
     fetchTimeMetrics(whereClause),
-    fetchSummaryMetrics(whereClause),
-    fetchSummaryMetrics(prevWhereClause),
+    summaryPromise,
+    filters.dateRange === 'all' ? summaryPromise : fetchSummaryMetrics(prevWhereClause),
     fetchEngineeringResolutionTrend(trendScopeWhere, filters.dateRange),
     fetchBottlenecks(visibilityWhere),
     fetchEngineeringMetrics(whereClause),
