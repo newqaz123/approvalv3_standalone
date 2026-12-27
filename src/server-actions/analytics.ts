@@ -2,6 +2,7 @@
 
 import { auth } from '@/lib/auth-config'
 import prisma from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
 import { subDays, startOfDay, endOfDay, differenceInMinutes } from 'date-fns'
 import type {
   AnalyticsData,
@@ -105,15 +106,16 @@ export async function getAnalyticsData(filters: AnalyticsFilters): Promise<Analy
   }
 
   // Fetch all data sources in parallel to eliminate waterfalls
+  const pipelineRequests = fetchPipelineData(whereClause)
   const [pipeline, departments, timeMetrics, summary, prevSummary, engineeringResolutionTrend, bottlenecks, engineeringMetrics, departmentSpeeds] = await Promise.all([
-    fetchPipelineData(whereClause),
+    pipelineRequests.then(buildPipelineSegments),
     fetchDepartmentData(whereClause),
     fetchTimeMetrics(whereClause),
     fetchSummaryMetrics(whereClause),
     fetchSummaryMetrics(prevWhereClause),
     fetchEngineeringResolutionTrend(trendScopeWhere, filters.dateRange),
     fetchBottlenecks(visibilityWhere),
-    fetchEngineeringMetrics(whereClause),
+    pipelineRequests.then(fetchEngineeringMetrics),
     fetchDepartmentSpeeds(whereClause),
   ])
 
@@ -200,15 +202,9 @@ function getDateRangeFilter(preset: AnalyticsFilters['dateRange']) {
   }
 }
 
-/**
- * Fetch workflow pipeline data
- * Groups requests by status and counts each status
- */
-async function fetchPipelineData(
-  whereClause: any
-): Promise<WorkflowPipelineSegment[]> {
-  // Get all requests matching the filter
-  const requests = await prisma.requests.findMany({
+// Resolve the lazy Prisma query once for both pipeline previews and engineering metrics.
+async function fetchPipelineData(whereClause: Prisma.requestsWhereInput) {
+  return prisma.requests.findMany({
     where: whereClause,
     select: {
       id: true,
@@ -219,7 +215,11 @@ async function fetchPipelineData(
       updatedAt: 'desc',
     },
   })
+}
 
+type PipelineRequests = Awaited<ReturnType<typeof fetchPipelineData>>
+
+function buildPipelineSegments(requests: PipelineRequests): WorkflowPipelineSegment[] {
   const grouped = requests.reduce(
     (acc, req) => {
       if (!acc[req.status]) acc[req.status] = []
@@ -609,15 +609,9 @@ async function fetchBottlenecks(visibilityWhere: any): Promise<Bottleneck[]> {
  * Fetch engineering KPI metrics
  * Calculates cycle time from SentToEngineer → SendBackToRequester using request_activities
  */
-async function fetchEngineeringMetrics(whereClause: any): Promise<EngineeringMetrics> {
-  // Get all requests that have been sent to engineering (matching the main filter)
-  const requestIds = await prisma.requests.findMany({
-    where: whereClause,
-    select: { id: true, title: true, status: true },
-  })
-
-  const requestIdList = requestIds.map((r) => r.id)
-  const requestTitleMap = new Map(requestIds.map((r) => [r.id, r.title]))
+async function fetchEngineeringMetrics(requests: PipelineRequests): Promise<EngineeringMetrics> {
+  const requestIdList = requests.map((r) => r.id)
+  const requestTitleMap = new Map(requests.map((r) => [r.id, r.title]))
 
   if (requestIdList.length === 0) {
     return {
