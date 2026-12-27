@@ -1794,7 +1794,11 @@ export async function getRequestsNeedingEngineeringAction(mode?: 'approvalsOnly'
         AND: [visibilityWhere, { status: 'DesignCostEstimationApproval' }],
       },
     },
-    include: {
+    select: {
+      id: true,
+      costEstimate: true,
+      currency: true,
+      submittedAt: true,
       request: {
         select: {
           id: true,
