@@ -540,7 +540,7 @@ export function ApproverModal({
 	const status = statusConfig[resolveApproverHeaderStatus(data.status)];
 
 	// Debug: Log stage data to verify submitter information
-	if (open && data.stages) {
+	if (process.env.NODE_ENV === "development" && open && data.stages) {
 		console.log(
 			"ApproverModal stages:",
 			data.stages.map((s) => ({
