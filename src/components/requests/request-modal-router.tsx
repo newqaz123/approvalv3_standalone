@@ -137,8 +137,7 @@ function RequestModalRouterContent({
 		setLoading(true);
 		onLoadStateChange?.(true);
 		try {
-			// Fetch request with all related data
-			const request = await getRequest(requestId);
+			const request = await getRequest(requestId, "modal");
 			if (version !== loadVersion.current) return;
 
 			if (!request) {

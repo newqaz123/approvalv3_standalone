@@ -29,7 +29,12 @@ function fixture() {
     'next/navigation': { useRouter() {} },
     '@/lib/i18n/client': { useTranslations: () => (key: string) => key },
     '@/lib/engineering-sub-tasks': { isSubTaskVisibleForRequestStatus },
-    '@/server-actions/requests': { getRequest: () => { calls.push('request'); return request } },
+    '@/server-actions/requests': { getRequest: (id: string, projection: string) => {
+      assert.equal(id, 'r')
+      assert.equal(projection, 'modal')
+      calls.push('request')
+      return request
+    } },
     '@/server-actions/engineering-sub-tasks': { getEngineeringSubTaskOptions: check('options') },
     '@/server-actions/approvals': { canUserApprove: check('approval') },
     '@/server-actions/solutions': {

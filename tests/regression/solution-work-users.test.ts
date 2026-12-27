@@ -242,14 +242,13 @@ describe('requests use solution-work users, not engineering roles', () => {
   it('keeps stored engineer assignments in the modal request loader even after unit eligibility is removed', async () => {
     // Execute the real loader, isolating its external boundaries only.
     const file = ts.createSourceFile('requests.ts', source, ts.ScriptTarget.Latest, true)
-    const loader = file.statements.find((node): node is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(node) && node.name?.text === 'getRequest')
-    assert.ok(loader)
-    const compiled = ts.transpileModule(loader.getText(file), {
+    const loaders = file.statements.filter(node => ts.isFunctionDeclaration(node) && node.body &&
+      (node.name?.text === 'getRequest' || node.name?.text === 'readRequest'))
+    const compiled = ts.transpileModule(loaders.map(node => node.getText(file)).join('\n'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText
     const storedAssignments = [{ engineer: { id: 'unflagged', name: 'Sales' } }, { engineer: { id: 'legacy', name: 'Legacy' } }]
-    const actions = {} as { getRequest(id: string): Promise<{ engineerAssignments: typeof storedAssignments }> }
+    const actions = {} as typeof import('@/server-actions/requests')
     runInNewContext(compiled, {
       exports: actions,
       auth: async () => ({ user: { id: 'viewer' } }),
@@ -271,8 +270,8 @@ describe('requests use solution-work users, not engineering roles', () => {
         solution_approvals: { count: async () => 0 },
       },
     })
-    const result = await actions.getRequest('request')
-    assert.deepEqual(result.engineerAssignments, storedAssignments)
+    const result = await actions.getRequest('request', 'modal')
+    assert.deepEqual(result?.engineerAssignments, storedAssignments)
     const eligible = await filterSolutionWorkUserIds(fakeClient(), storedAssignments.map((row) => row.engineer.id))
     assert.deepEqual(eligible, [])
   })
