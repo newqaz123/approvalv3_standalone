@@ -8,7 +8,7 @@ import { OrganizationTabs } from '@/components/organization/OrganizationTabs'
 import { OrganizationWorkspace } from '@/components/organization/OrganizationWorkspace'
 import { PositionAdminPanel } from '@/components/organization/PositionAdminPanel'
 import { getApprovalChainsData } from '@/server-actions/approval-routes'
-import { getOrganizationWorkspaceData } from '@/server-actions/organization'
+import { getOrganizationWorkspaceData, type WorkspaceSnapshot } from '@/server-actions/organization'
 import type { ApprovalPhase } from '@/lib/approval-routes/definition'
 import { createTranslator } from '@/lib/i18n/messages'
 import { getRequestLocale } from '@/lib/i18n/server'
@@ -16,6 +16,18 @@ import { getRequestLocale } from '@/lib/i18n/server'
 export async function generateMetadata() {
   const t = createTranslator(await getRequestLocale())
   return { title: `${t('admin.organization')} | ${t('admin.admin')}` }
+}
+
+function positionSnapshot({ positions, units, assignments }: WorkspaceSnapshot) {
+  const counts = new Map<string, number>()
+  for (const { positionId, isActive } of assignments) {
+    if (isActive) counts.set(positionId, (counts.get(positionId) ?? 0) + 1)
+  }
+  return {
+    positions,
+    units: units.map(({ id, name }) => ({ id, name })),
+    activeAssignmentCounts: [...counts],
+  }
 }
 
 export default async function OrganizationPage({
@@ -52,7 +64,7 @@ export default async function OrganizationPage({
 
       <OrganizationTabs active={panel ?? 'organization'} />
 
-      {snapshot && panel === 'positions' ? <PositionAdminPanel snapshot={snapshot} /> : null}
+      {snapshot && panel === 'positions' ? <PositionAdminPanel snapshot={positionSnapshot(snapshot)} /> : null}
       {panel === 'chains' ? (
         <ApprovalChainsPanel
           data={await getApprovalChainsData()}
