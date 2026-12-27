@@ -459,7 +459,9 @@ async function sendEmailNotification(
 ) {
 	const resolved = await resolveNotificationTransport();
 	if (!resolved.ok) {
-		console.warn(`Email notification skipped: ${resolved.reason}`);
+		if (resolved.reason !== "disabled") {
+			console.warn(`Email notification skipped: ${resolved.reason}`);
+		}
 		const error =
 			resolved.reason === "disabled"
 				? "Email notifications disabled"
