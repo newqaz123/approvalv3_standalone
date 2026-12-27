@@ -179,6 +179,10 @@ function RequestModalRouterContent({
 			const capabilities = await getRequestActionCapabilities(requestId);
 			if (version !== loadVersion.current) return;
 
+			setSubTaskOptions(options);
+			setCanApprove(approvalCheck.canApprove);
+			setActionCapabilities(capabilities);
+
 			// Only solution and final-approval forms have a custom approver picker.
 			let users: typeof availableUsers = [];
 			if (
@@ -200,9 +204,6 @@ function RequestModalRouterContent({
 
 			if (version !== loadVersion.current) return;
 			setAvailableUsers(users);
-			setSubTaskOptions(options);
-			setCanApprove(approvalCheck.canApprove);
-			setActionCapabilities(capabilities);
 			setRequestData(request);
 		} catch (error) {
 			if (version !== loadVersion.current) return;
