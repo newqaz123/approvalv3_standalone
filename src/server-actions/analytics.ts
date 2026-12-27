@@ -614,6 +614,18 @@ async function fetchBottlenecks(visibilityWhere: any): Promise<Bottleneck[]> {
   return bottlenecks
 }
 
+function emptyEngineeringMetrics(): EngineeringMetrics {
+  return {
+    avgCycleHours: 0,
+    medianCycleHours: 0,
+    minCycleHours: 0,
+    maxCycleHours: 0,
+    completedCount: 0,
+    inProgressCount: 0,
+    recentCycles: [],
+  }
+}
+
 /**
  * Fetch engineering KPI metrics
  * Calculates cycle time from SentToEngineer → SendBackToRequester using request_activities
@@ -623,15 +635,7 @@ async function fetchEngineeringMetrics(requests: PipelineRequests): Promise<Engi
   const requestTitleMap = new Map(requests.map((r) => [r.id, r.title]))
 
   if (requestIdList.length === 0) {
-    return {
-      avgCycleHours: 0,
-      medianCycleHours: 0,
-      minCycleHours: 0,
-      maxCycleHours: 0,
-      completedCount: 0,
-      inProgressCount: 0,
-      recentCycles: [],
-    }
+    return emptyEngineeringMetrics()
   }
 
   // Find all "SentToEngineer" status change events
@@ -647,6 +651,10 @@ async function fetchEngineeringMetrics(requests: PipelineRequests): Promise<Engi
     },
     orderBy: { createdAt: 'asc' },
   })
+
+  if (sentToEngineerEvents.length === 0) {
+    return emptyEngineeringMetrics()
+  }
 
   // Find all "SendBackToRequester" status change events
   const sentBackEvents = await prisma.request_activities.findMany({
