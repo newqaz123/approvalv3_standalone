@@ -105,20 +105,23 @@ export async function getAnalyticsData(filters: AnalyticsFilters): Promise<Analy
     ],
   }
 
+  // extraFilters already omits empty statuses. Leave non-string filters to Prisma.
+  const status = extraFilters.status
+  const excludesCompleted = typeof status === 'string' && status !== 'Completed'
   const summaryPromise = fetchSummaryMetrics(whereClause)
 
   // Fetch all data sources in parallel to eliminate waterfalls
   const pipelineRequests = fetchPipelineData(whereClause)
   const [pipeline, departments, timeMetrics, summary, prevSummary, engineeringResolutionTrend, bottlenecks, engineeringMetrics, departmentSpeeds] = await Promise.all([
     pipelineRequests.then(buildPipelineSegments),
-    fetchDepartmentData(whereClause),
-    fetchTimeMetrics(whereClause),
+    status === 'Cancelled' ? [] : fetchDepartmentData(whereClause),
+    excludesCompleted ? emptyTimeMetrics() : fetchTimeMetrics(whereClause),
     summaryPromise,
     filters.dateRange === 'all' ? summaryPromise : fetchSummaryMetrics(prevWhereClause),
     fetchEngineeringResolutionTrend(trendScopeWhere, filters.dateRange),
     fetchBottlenecks(visibilityWhere),
     pipelineRequests.then(fetchEngineeringMetrics),
-    fetchDepartmentSpeeds(whereClause),
+    excludesCompleted ? [] : fetchDepartmentSpeeds(whereClause),
   ])
 
   // Calculate trends by comparing current vs previous period
@@ -294,6 +297,16 @@ async function fetchDepartmentData(
   }))
 }
 
+function emptyTimeMetrics(): TimeMetrics {
+  return {
+    avgPerRequest: 0,
+    avgPerApprovalLevel: 0,
+    medianPerRequest: 0,
+    minPerRequest: 0,
+    maxPerRequest: 0,
+  }
+}
+
 /**
  * Fetch and calculate time metrics
  * Calculates approval time statistics from completed requests
@@ -350,13 +363,7 @@ async function fetchTimeMetrics(whereClause: any): Promise<TimeMetrics> {
 
   // Handle empty data case
   if (approvalTimes.length === 0) {
-    return {
-      avgPerRequest: 0,
-      avgPerApprovalLevel: 0,
-      medianPerRequest: 0,
-      minPerRequest: 0,
-      maxPerRequest: 0,
-    }
+    return emptyTimeMetrics()
   }
 
   // Calculate statistics

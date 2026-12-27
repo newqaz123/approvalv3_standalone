@@ -143,14 +143,11 @@ function RequestModalRouterContent({
 			if (!request) {
 				onLoadError?.('requests.error.notFoundOrNoAccess');
 				if (!onLoadError) toast.error(t('requests.error.notFoundOrNoAccess'));
+				setSubTaskOptions(null);
 				setActionCapabilities(null);
 				setAvailableUsers([]);
 				return;
 			}
-
-			const options = isSubTaskVisibleForRequestStatus(request.status)
-				? await getEngineeringSubTaskOptions()
-				: null;
 
 			// Check if user can approve - use appropriate check based on status
 			let approvalCheck = { canApprove: false };
@@ -177,6 +174,15 @@ function RequestModalRouterContent({
 
 			const capabilities = await getRequestActionCapabilities(requestId);
 			if (version !== loadVersion.current) return;
+
+			let options: typeof subTaskOptions = null;
+			if (isSubTaskVisibleForRequestStatus(request.status)) {
+				// Read-only labels come from the request. Only the edit forms need options.
+				options = shouldShowActionButton("MANAGE_SUB_TASKS", capabilities.MANAGE_SUB_TASKS)
+					? await getEngineeringSubTaskOptions()
+					: { stages: [], subcontractors: [] };
+				if (version !== loadVersion.current) return;
+			}
 
 			setSubTaskOptions(options);
 			setCanApprove(approvalCheck.canApprove);
@@ -206,6 +212,8 @@ function RequestModalRouterContent({
 			setRequestData(request);
 		} catch (error) {
 			if (version !== loadVersion.current) return;
+			setSubTaskOptions(null);
+			setActionCapabilities(null);
 			setAvailableUsers([]);
 			console.error("Failed to load request data:", error);
 			onLoadError?.('requests.error.openRequest');

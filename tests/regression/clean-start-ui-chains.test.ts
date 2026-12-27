@@ -248,6 +248,10 @@ function makeReadDb(over: {
         .filter((row) => input.scopeUnitIds.includes(row.scopeUnitId) && row.phase === input.phase)
         .map((row) => ({ ...row, steps: row.steps.map((step) => ({ ...step })) }))
     },
+    async loadAdminRouteVersions(scopeUnitIds) {
+      calls.push('loadAdminRouteVersions')
+      return routeVersions.filter((row) => scopeUnitIds.includes(row.scopeUnitId))
+    },
     async loadStrandedAttempts() {
       calls.push('loadStrandedAttempts')
       return stranded.map((row) => ({

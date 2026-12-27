@@ -155,6 +155,7 @@ export interface ApprovalChainsReadDb {
     scopeUnitIds: readonly string[]
     phase: ApprovalPhase
   }): Promise<ApprovalRouteVersionDefinition[]>
+  loadAdminRouteVersions(scopeUnitIds: readonly string[]): Promise<ApprovalRouteVersionDefinition[]>
   loadStrandedAttempts(): Promise<
     ReadonlyArray<StrandedAttemptSummary & {
       candidateGroups: ReadonlyArray<{
@@ -298,8 +299,8 @@ export async function deleteRouteException(
 // ---------------------------------------------------------------------------
 
 /**
- * Company-wide chains panel snapshot: every unit/position/user plus every
- * route version (DRAFT + PUBLISHED, with steps) and the stranded attempts
+ * Company-wide chains panel snapshot: every unit/position/user, every route
+ * version (including retired history for numbering), and stranded attempts
  * (B5 predicate: members exist and every member of every group is
  * inactive). Read-only; production runs requireAdmin + Prisma, tests inject
  * ApprovalChainsReadDb.
@@ -315,23 +316,16 @@ export async function getApprovalChainsData(
     store.loadStrandedAttempts(),
   ])
   const scopeUnitIds = units.map((row) => row.id)
-  const versionLists = await Promise.all(
-    APPROVAL_PHASES.map((phase) => store.loadRouteVersions({ scopeUnitIds, phase })),
-  )
-  const versions: ApprovalChainsRouteVersion[] = []
-  for (const list of versionLists) {
-    for (const row of list) {
-      versions.push({
-        versionId: row.id,
-        scopeUnitId: row.scopeUnitId,
-        phase: row.phase,
-        version: row.version,
-        status: row.status,
-        approvalLimitPositionId: row.approvalLimitPositionId,
-        steps: row.steps.map((step) => ({ order: step.order, positionId: step.positionId })),
-      })
-    }
-  }
+  const rows = await store.loadAdminRouteVersions(scopeUnitIds)
+  const versions: ApprovalChainsRouteVersion[] = rows.map((row) => ({
+    versionId: row.id,
+    scopeUnitId: row.scopeUnitId,
+    phase: row.phase,
+    version: row.version,
+    status: row.status,
+    approvalLimitPositionId: row.approvalLimitPositionId,
+    steps: row.steps,
+  }))
   versions.sort((left, right) => (
     left.phase.localeCompare(right.phase)
     || left.scopeUnitId.localeCompare(right.scopeUnitId)
@@ -371,7 +365,7 @@ function classifySource(
   return 'INHERITED'
 }
 
-type PreviewDb = Omit<ApprovalChainsReadDb, 'loadStrandedAttempts'>
+type PreviewDb = Omit<ApprovalChainsReadDb, 'loadStrandedAttempts' | 'loadAdminRouteVersions'>
 
 type SubmitterPreviewInput = {
   submitterUserId: string
@@ -786,6 +780,40 @@ async function createProductionWriteDb(): Promise<ApprovalChainsWriteDb> {
 }
 
 function createProductionReadDbFromClient(client: ChainsPrisma): ApprovalChainsReadDb {
+  async function readRouteVersions(
+    scopeUnitIds: readonly string[],
+    phase: ApprovalPhase | { in: ApprovalPhase[] },
+  ): Promise<ApprovalRouteVersionDefinition[]> {
+    if (scopeUnitIds.length === 0) return []
+    const versions = await client.approval_route_versions.findMany({
+      where: { scopeUnitId: { in: [...scopeUnitIds] }, phase },
+    })
+    if (versions.length === 0) return []
+    const steps = await client.approval_route_steps.findMany({
+      where: { routeVersionId: { in: versions.map((version) => version.id) } },
+      orderBy: { stepOrder: 'asc' },
+    })
+    const stepsByVersion = new Map<string, RouteStepInput[]>()
+    for (const step of steps) {
+      if (!step.positionId) continue
+      const group = stepsByVersion.get(step.routeVersionId) ?? []
+      group.push({ order: step.stepOrder, positionId: step.positionId })
+      stepsByVersion.set(step.routeVersionId, group)
+    }
+    return versions.flatMap((version) => {
+      if (!version.approvalLimitPositionId) return []
+      return [{
+        id: version.id,
+        scopeUnitId: version.scopeUnitId,
+        phase: version.phase,
+        version: version.version,
+        approvalLimitPositionId: version.approvalLimitPositionId,
+        status: version.status,
+        steps: stepsByVersion.get(version.id) ?? [],
+      }]
+    })
+  }
+
   return {
     async loadUnits() {
       return (await client.organization_units.findMany()).map(toUnitNode)
@@ -802,31 +830,11 @@ function createProductionReadDbFromClient(client: ChainsPrisma): ApprovalChainsR
     async loadUsers() {
       return client.user.findMany({ select: { id: true, name: true, isActive: true } })
     },
-    async loadRouteVersions(input) {
-      const ids = [...input.scopeUnitIds]
-      if (ids.length === 0) return []
-      const versions = await client.approval_route_versions.findMany({
-        where: { scopeUnitId: { in: ids }, phase: input.phase },
-      })
-      if (versions.length === 0) return []
-      const steps = await client.approval_route_steps.findMany({
-        where: { routeVersionId: { in: versions.map((version) => version.id) } },
-        orderBy: { stepOrder: 'asc' },
-      })
-      return versions.flatMap((version) => {
-        if (!version.approvalLimitPositionId) return []
-        return [{
-          id: version.id,
-          scopeUnitId: version.scopeUnitId,
-          phase: version.phase,
-          version: version.version,
-          approvalLimitPositionId: version.approvalLimitPositionId,
-          status: version.status,
-          steps: steps
-            .filter((step) => step.routeVersionId === version.id && step.positionId)
-            .map((step) => ({ order: step.stepOrder, positionId: step.positionId as string })),
-        }]
-      })
+    loadRouteVersions({ scopeUnitIds, phase }) {
+      return readRouteVersions(scopeUnitIds, phase)
+    },
+    loadAdminRouteVersions(scopeUnitIds) {
+      return readRouteVersions(scopeUnitIds, { in: [...APPROVAL_PHASES] })
     },
     async loadStrandedAttempts() {
       const instances = await client.approval_instances.findMany({

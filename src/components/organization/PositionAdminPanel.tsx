@@ -22,7 +22,6 @@ import {
   reactivatePosition,
   renamePosition,
   type RankChangeImpact,
-  type WorkspaceSnapshot,
 } from '@/server-actions/organization'
 import type { Translator } from '@/lib/i18n/messages'
 import { useTranslations } from '@/lib/i18n/client'
@@ -319,7 +318,11 @@ function inactivePositionsSorted(positions: readonly PositionNode[]): PositionNo
 export function PositionAdminPanel({
   snapshot,
 }: {
-  snapshot: WorkspaceSnapshot
+  snapshot: {
+    positions: readonly PositionNode[]
+    units: ReadonlyArray<{ id: string; name: string }>
+    activeAssignmentCounts: ReadonlyArray<[positionId: string, count: number]>
+  }
 }) {
   const t = useTranslations()
   const dialogTitleId = useId()
@@ -359,14 +362,10 @@ export function PositionAdminPanel({
     () => Math.max(8, ...rows.map((row) => row.rank), ...inactiveRows.map((row) => row.rank)) + 1,
     [rows, inactiveRows],
   )
-  const assignmentCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const assignment of snapshot.assignments) {
-      if (!assignment.isActive) continue
-      counts.set(assignment.positionId, (counts.get(assignment.positionId) ?? 0) + 1)
-    }
-    return counts
-  }, [snapshot.assignments])
+  const assignmentCounts = useMemo(
+    () => new Map(snapshot.activeAssignmentCounts),
+    [snapshot.activeAssignmentCounts],
+  )
 
   function startRankEdit(row: PositionNode) {
     commitRankSession(startRankEditSession(row.id, row.rank, sessionRef.current.epoch))

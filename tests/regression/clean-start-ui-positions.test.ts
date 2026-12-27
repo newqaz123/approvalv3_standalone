@@ -25,7 +25,6 @@ import {
   reactivatePosition,
   renamePosition,
   type OrganizationPositionMutationDb,
-  type WorkspaceSnapshot,
 } from '@/lib/organization/workspace-admin'
 import {
   PositionAdminPanel,
@@ -482,27 +481,6 @@ function makePositionMutationDb(over: {
   return db
 }
 
-function makeSnapshot(over: Partial<WorkspaceSnapshot> = {}): WorkspaceSnapshot {
-  return {
-    units: fixtureUnits(),
-    positions: fixturePositions(),
-    assignments: fixtureAssignments(),
-    teams: fixtureTeams(),
-    users: [
-      { id: 'riley', name: 'Riley', email: 'riley@example.com', role: 'general_dept', isActive: true },
-      { id: 'quinn', name: 'Quinn', email: 'quinn@example.com', role: 'general_dept', isActive: true },
-      { id: 'casey', name: 'Casey', email: 'casey@example.com', role: 'general_dept', isActive: true },
-      { id: 'alice', name: 'Alice', email: 'alice@example.com', role: 'general_dept', isActive: true },
-      { id: 'bob', name: 'Bob', email: 'bob@example.com', role: 'general_dept', isActive: true },
-    ],
-    unassignedUsers: [],
-    routeSources: [],
-    customChainExceptions: [],
-    readiness: { ready: true, blockers: [] },
-    ...over,
-  }
-}
-
 // Lead 2 → 5 breaks Line A's reports-to (Manager 3 no longer strictly above
 // members Quinn/Casey at Lead 5) and both published routes (Lead 5 no longer
 // ascends into Manager 3 and exceeds the Director 4 limit).
@@ -551,12 +529,19 @@ function assertCapturedSnapshotsUnchanged(
 }
 
 describe('PositionAdminPanel component harness', () => {
-  it('lists active positions with name, rank, and assignment count; hides inactive', () => {
+  it('lists active and inactive positions separately in rank order with active holder counts', () => {
     const html = renderToStaticMarkup(createElement(PositionAdminPanel, {
-      snapshot: makeSnapshot(),
+      snapshot: {
+        positions: [...fixturePositions().reverse(), position('p-archived', 'Archived', 7, { isActive: false })],
+        units: fixtureUnits().map(({ id, name }) => ({ id, name })),
+        activeAssignmentCounts: [['p-staff', 2], ['p-lead', 2], ['p-manager', 1]],
+      },
     }))
     assert.match(html, /data-testid="position-admin-panel"/)
     assert.match(html, /data-testid="position-list"/)
+    assert.deepEqual([...html.matchAll(/data-testid="position-(?:inactive-)?row-([^"]+)"/g)].map(m => m[1]), [
+      'p-staff', 'p-lead', 'p-manager', 'p-director', 'p-coordinator', 'p-archived', 'p-old',
+    ])
     for (const id of ['p-staff', 'p-lead', 'p-manager', 'p-director', 'p-coordinator']) {
       assert.match(html, new RegExp(`data-testid="position-row-${id}"`))
       assert.match(html, new RegExp(`data-testid="position-rank-edit-${id}"`))
