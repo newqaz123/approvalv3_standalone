@@ -46,6 +46,14 @@ export interface WorkspaceUser {
   isActive: boolean
 }
 
+const WORKSPACE_USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  isActive: true,
+} satisfies Record<keyof WorkspaceUser, true>
+
 export interface OrganizationWorkspaceDb {
   loadUnits(): Promise<OrganizationUnitNode[]>
   loadCompanyRootId(): Promise<string | null>
@@ -317,7 +325,7 @@ function createPrismaOrganizationWorkspaceDb(prisma: WorkspacePrisma): Organizat
       }))
     },
     async loadUsers() {
-      const rows = await prisma.user.findMany()
+      const rows = await prisma.user.findMany({ select: WORKSPACE_USER_SELECT })
       return rows.map((row) => ({
         id: row.id,
         name: row.name,
@@ -728,7 +736,7 @@ function createMutationStore(
       }))
     },
     async loadUsers() {
-      const rows = await client.user.findMany()
+      const rows = await client.user.findMany({ select: WORKSPACE_USER_SELECT })
       return rows.map((row) => ({
         id: row.id,
         name: row.name,
