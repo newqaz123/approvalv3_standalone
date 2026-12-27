@@ -68,6 +68,10 @@ export async function prepareInlineDescription(
     throw new Error(`A description can contain at most ${MAX_INLINE_IMAGES} images`)
   }
 
+  if (imageIds.length === 0) {
+    return { html, imageIds, uploadSessionId: input.uploadSessionId }
+  }
+
   const images = await deps.findImages(imageIds)
   if (images.length !== imageIds.length) {
     throw unavailableInlineImageError()
