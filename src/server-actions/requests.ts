@@ -914,6 +914,18 @@ export async function getRequestFilterOptions() {
   return { departments, requesters }
 }
 
+const MY_ACTION_REQUEST_SELECT = {
+  id: true,
+  title: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+  requesterId: true,
+  organizationUnit: { select: { name: true } },
+  requester: { select: { id: true, name: true } },
+  _count: { select: { fileAttachments: true } },
+} as const satisfies Prisma.requestsSelect
+
 /**
  * Get requests that need the current user's action (pending approvals)
  */
@@ -952,27 +964,10 @@ export async function getMyActionItems() {
         isArchived: false, // Archived requests are not actionable
       },
     },
-    include: {
-      request: {
-        include: {
-          organizationUnit: {
-            select: {
-              name: true,
-            },
-          },
-          requester: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-          _count: {
-            select: {
-              fileAttachments: true,
-            },
-          },
-        },
-      },
+    select: {
+      requestId: true,
+      order: true,
+      request: { select: MY_ACTION_REQUEST_SELECT },
     },
     orderBy: {
       request: {
@@ -1040,29 +1035,12 @@ export async function getMyActionItems() {
         },
       },
     },
-    include: {
+    select: {
+      solutionId: true,
+      order: true,
       solution: {
-        include: {
-          request: {
-            include: {
-              organizationUnit: {
-                select: {
-                  name: true,
-                },
-              },
-              requester: {
-                select: {
-                  id: true,
-                  name: true,
-                },
-              },
-              _count: {
-                select: {
-                  fileAttachments: true,
-                },
-              },
-            },
-          },
+        select: {
+          request: { select: MY_ACTION_REQUEST_SELECT },
         },
       },
     },
