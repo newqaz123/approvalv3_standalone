@@ -52,14 +52,39 @@ function descriptionFor(ids: string[]): string {
 }
 
 describe('prepareInlineDescription', () => {
-  it('sanitizes before extracting canonical IDs', async () => {
+  for (const { name, description, html } of [
+    { name: 'text only', description: '<p>Text only</p>', html: '<p>Text only</p>' },
+    {
+      name: 'an image removed by sanitization',
+      description: '<p>Text<img src="https://untrusted.example/image.png"></p>',
+      html: '<p>Text<span></span></p>',
+    },
+  ]) {
+    it(`preserves sanitized output and skips image reads for ${name}`, async (t) => {
+      const deps = prepareDeps([])
+      const findImages = t.mock.method(deps, 'findImages')
+      const canRead = t.mock.method(deps, 'canReadInlineImage')
+
+      const prepared = await prepareInlineDescription({ description, userId: USER, uploadSessionId: SESSION }, deps)
+
+      assert.deepEqual(prepared, { html, imageIds: [], uploadSessionId: SESSION })
+      assert.equal(findImages.mock.callCount(), 0)
+      assert.equal(canRead.mock.callCount(), 0)
+    })
+  }
+
+  it('sanitizes before extracting canonical IDs', async (t) => {
     const id = imageId(10)
+    const deps = prepareDeps([image(id)])
+    const findImages = t.mock.method(deps, 'findImages')
     const prepared = await prepareInlineDescription({
       description: `<p>x<img src="https://untrusted.example/image.png"><img src="/api/inline-images/${id}"></p>`,
       userId: USER,
       uploadSessionId: SESSION,
-    }, prepareDeps([image(id)]))
+    }, deps)
 
+    assert.equal(findImages.mock.callCount(), 1)
+    assert.deepEqual(findImages.mock.calls[0].arguments, [[id]])
     assert.deepEqual(prepared.imageIds, [id])
     assert.equal(prepared.html.includes('/api/inline-images/'), true)
     assert.equal(prepared.html.includes('untrusted.example'), false)
