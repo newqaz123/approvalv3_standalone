@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import type { Prisma } from '@prisma/client'
 import { createFixtureCompiler } from './fixture-script'
 import ts from 'typescript'
 import * as actionPolicy from '@/lib/action-permissions'
@@ -449,7 +450,7 @@ function moduleFixture(request: Record<string, unknown> = {}) {
     }, { filename: path })
     return module.exports as Record<string, (...args: any[]) => Promise<any>>
   }
-  return { ...data, effects, wheres, workload, load }
+  return { ...data, effects, wheres, workload, load, prisma }
 }
 
 describe('view-all grant covers budget monitor edits', () => {
@@ -503,6 +504,79 @@ describe('view-all grant covers budget monitor edits', () => {
 
 describe('Engineering dashboard work queue covers the sub-task stages', () => {
   const page = 'src/app/(dashboard)/engineering/page.tsx'
+
+  it('keeps follow-up rows intact when selecting only the fields used by the dashboard', async t => {
+    const { prisma, load } = moduleFixture()
+    const createdAt = new Date('2026-01-01T12:30:00Z')
+    const updatedAt = new Date('2026-01-03T09:00:00Z')
+    const engineers = [{ id: 'e1', name: 'Ann' }, { id: 'e2', name: 'Ben' }]
+    const current = { status: 'rejected', instanceId: 'new', instance: { supersededAt: null } }
+    const superseded = { status: 'rejected', instanceId: 'old', instance: { supersededAt: updatedAt } }
+    const task = {
+      id: 't1', description: 'Test pump', customStageText: 'Inspection', isCompleted: false, updatedAt,
+      stage: { id: 's1', name: 'Other', isOthers: true }, subContractor: { id: 'c1', name: 'Team' },
+    }
+    // Former include result with all request and assignment scalars, already in query order.
+    const base = {
+      id: 'r1', title: 'Pump', description: 'Repair pump', status: 'SentToEngineer', createdAt, updatedAt,
+      requesterId: 'u1', requester: { name: 'Pat' }, organizationUnitId: 'ops', organizationUnit: { name: 'Ops' },
+      engineeringCostEstimate: null, engineeringSolution: null, budgetCodeId: null, projectEstimateCost: null,
+      deletedAt: null, deletedBy: null, isDeleted: false, isArchived: false,
+      workRequisitionReceived: false, workRequisitionReceivedAt: null, workRequisitionReceivedById: null,
+      approvals: [{ ...superseded, isFinalApproval: true }], solutions: [{ approvals: [superseded] }],
+      engineerAssignments: [], subTasks: [],
+    }
+    const full = [
+      { ...base, id: 'r3', createdAt: new Date('2026-01-02T15:00:00Z'), organizationUnitId: null, organizationUnit: null,
+        workRequisitionReceived: true, workRequisitionReceivedAt: updatedAt, workRequisitionReceivedById: 'e1',
+        solutions: [{ approvals: [current] }], subTasks: [task],
+        engineerAssignments: engineers.map(engineer => ({
+          id: 'a-' + engineer.id, requestId: 'r3', engineerId: engineer.id, assignedAt: updatedAt, assignedById: 'u1', engineer,
+        })) },
+      { ...base, id: 'r2', status: 'FinalApproval', createdAt: new Date('2026-01-02T00:00:00Z'),
+        approvals: [{ ...current, isFinalApproval: true }], solutions: [] },
+      base,
+    ]
+    function project(row: unknown, select: object): unknown {
+      if (row === null) return null
+      if (Array.isArray(row)) return row.map(item => project(item, select))
+      return Object.fromEntries(Object.entries(select).map(([key, spec]) => {
+        const value = (row as Record<string, unknown>)[key]
+        return [key, spec === true ? value : project(value, spec.select)]
+      }))
+    }
+    t.mock.method(prisma.requests, 'findMany', (args: Prisma.requestsFindManyArgs) => {
+      const { where, select, orderBy } = structuredClone(args)
+      assert.ok(select)
+      assert.deepEqual(Object.keys(select).sort(), [
+        'approvals', 'createdAt', 'engineerAssignments', 'id', 'organizationUnit', 'requester',
+        'solutions', 'status', 'subTasks', 'title', 'workRequisitionReceived',
+      ])
+      assert.deepEqual(select.engineerAssignments, { select: { engineer: { select: { id: true, name: true } } } })
+      assert.deepEqual(orderBy, { createdAt: 'desc' })
+      assert.ok(typeof select.solutions === 'object' && typeof select.subTasks === 'object')
+      assert.deepEqual(select.solutions.orderBy, { createdAt: 'desc' })
+      assert.equal(select.solutions.take, 1)
+      assert.deepEqual(select.subTasks.orderBy, [{ isCompleted: 'asc' }, { updatedAt: 'desc' }])
+      assert.ok(full.every(row => matches(row, where)))
+      const rows = project(full, select)
+      const bytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data))
+      assert.ok(bytes(rows) < bytes(full))
+      t.diagnostic(`Serialized Prisma fixture bytes (proxy): ${bytes(full)} -> ${bytes(rows)}`)
+      return rows
+    })
+    const view = await load(page).default()
+    const expected = {
+      id: 'r1', title: 'Pump', status: 'SentToEngineer', createdAt: createdAt.toISOString(), workRequisitionReceived: false,
+      department: base.organizationUnit, requester: base.requester, hasRejection: false, assignedEngineers: [], subTasks: [],
+    }
+    assert.deepEqual(structuredClone(view.props.children[2].props.allEngineeringRequests), [
+      { ...expected, id: 'r3', createdAt: full[0].createdAt.toISOString(), workRequisitionReceived: true, department: null,
+        hasRejection: true, assignedEngineers: engineers, subTasks: [{ ...task, updatedAt: updatedAt.toISOString() }] },
+      { ...expected, id: 'r2', status: 'FinalApproval', createdAt: full[1].createdAt.toISOString(), hasRejection: true },
+      expected,
+    ])
+  })
 
   async function metrics(load: ReturnType<typeof moduleFixture>['load']) {
     const view = await load(page).default()

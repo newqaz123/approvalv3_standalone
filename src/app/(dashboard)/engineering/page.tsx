@@ -71,7 +71,12 @@ export default async function EngineeringDashboardPage() {
 				},
 			],
 		},
-		include: {
+		select: {
+			id: true,
+			title: true,
+			status: true,
+			createdAt: true,
+			workRequisitionReceived: true,
 			organizationUnit: {
 				select: {
 					name: true,
@@ -106,7 +111,7 @@ export default async function EngineeringDashboardPage() {
 				},
 			},
 			engineerAssignments: {
-				include: {
+				select: {
 					engineer: {
 						select: {
 							id: true,
