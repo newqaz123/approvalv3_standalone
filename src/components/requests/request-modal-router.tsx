@@ -2,7 +2,7 @@
 
 import type { MessageKey } from '@/lib/i18n/messages'
 import { useTranslations } from '@/lib/i18n/client'
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { SubmitterModal } from "./submitter-modal";
 import { ApproverModal } from "./approver-modal";
@@ -131,27 +131,27 @@ function RequestModalRouterContent({
 		}>
 	>([]);
 
+	const loadVersion = useRef(0);
 	const loadRequestData = useCallback(async () => {
+		const version = ++loadVersion.current;
 		setLoading(true);
 		onLoadStateChange?.(true);
 		try {
 			// Fetch request with all related data
 			const request = await getRequest(requestId);
+			if (version !== loadVersion.current) return;
 
 			if (!request) {
 				onLoadError?.('requests.error.notFoundOrNoAccess');
 				if (!onLoadError) toast.error(t('requests.error.notFoundOrNoAccess'));
 				setActionCapabilities(null);
-				setLoading(false);
-				onLoadStateChange?.(false);
+				setAvailableUsers([]);
 				return;
 			}
 
-			if (isSubTaskVisibleForRequestStatus(request.status)) {
-				setSubTaskOptions(await getEngineeringSubTaskOptions());
-			} else {
-				setSubTaskOptions(null);
-			}
+			const options = isSubTaskVisibleForRequestStatus(request.status)
+				? await getEngineeringSubTaskOptions()
+				: null;
 
 			// Check if user can approve - use appropriate check based on status
 			let approvalCheck = { canApprove: false };
@@ -176,31 +176,45 @@ function RequestModalRouterContent({
 				approvalCheck = await canUserApprove(requestId);
 			}
 
-			setCanApprove(approvalCheck.canApprove);
-			setActionCapabilities(await getRequestActionCapabilities(requestId));
+			const capabilities = await getRequestActionCapabilities(requestId);
+			if (version !== loadVersion.current) return;
 
-			// Fetch available users for custom approval hierarchy
-			const usersResponse = await fetch("/api/users?active=true");
-			if (usersResponse.ok) {
-				const usersData = await usersResponse.json();
-				// Filter out current user and transform null to undefined
-				const filteredUsers = usersData
-					.filter((u: any) => u.id !== user?.id)
-					.map((u: any) => ({
-						...u,
-						unitPathNames: Array.isArray(u.unitPathNames) ? u.unitPathNames : [],
-					}));
-				setAvailableUsers(filteredUsers);
+			// Only solution and final-approval forms have a custom approver picker.
+			let users: typeof availableUsers = [];
+			if (
+				request.status !== "ImprovementRequest" &&
+				request.status !== "Completed" &&
+				request.status !== "Cancelled"
+			) {
+				const response = await fetch("/api/users?active=true");
+				if (response.ok) {
+					const directory = await response.json();
+					users = directory
+						.filter((u: any) => u.id !== user?.id)
+						.map((u: any) => ({
+							...u,
+							unitPathNames: Array.isArray(u.unitPathNames) ? u.unitPathNames : [],
+						}));
+				}
 			}
 
+			if (version !== loadVersion.current) return;
+			setAvailableUsers(users);
+			setSubTaskOptions(options);
+			setCanApprove(approvalCheck.canApprove);
+			setActionCapabilities(capabilities);
 			setRequestData(request);
 		} catch (error) {
+			if (version !== loadVersion.current) return;
+			setAvailableUsers([]);
 			console.error("Failed to load request data:", error);
 			onLoadError?.('requests.error.openRequest');
 			if (!onLoadError) toast.error(t('requests.error.openRequest'));
 		} finally {
-			setLoading(false);
-			onLoadStateChange?.(false);
+			if (version === loadVersion.current) {
+				setLoading(false);
+				onLoadStateChange?.(false);
+			}
 		}
 	}, [requestId, onLoadStateChange, onLoadError, t, user?.id]);
 
