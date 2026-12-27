@@ -95,7 +95,6 @@ async function getExportableRequest(requestId: string) {
         include: {
           submittedBy: { select: { id: true, name: true } },
           fileAttachments: {
-            include: { uploadedBy: { select: { id: true, name: true } } },
             orderBy: { createdAt: 'asc' },
           },
           approvals: {
@@ -280,7 +279,7 @@ async function buildRequestPDFData(
   return { pdfData, request, generatedBy }
 }
 
-function buildExportableAttachment(file: ExportableRequest['fileAttachments'][number]): ExportableAttachment {
+function buildExportableAttachment(file: ExportableAttachment): ExportableAttachment {
   return {
     id: file.id,
     fileName: file.fileName,
