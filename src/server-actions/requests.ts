@@ -370,11 +370,17 @@ function buildRequestFilters(
   return clauses.length > 0 ? { AND: clauses } : {}
 }
 
+const requestListOrder = { createdAt: 'desc' } as const
+
+export type RequestSummaryRow = Awaited<ReturnType<typeof listRequestSummaries>>[number]
+
 /**
  * Get requests visible to the current user through the shared visibility predicate.
  * Status, archive, search, and other filters are ANDed and never overwrite visibility OR.
  */
-export async function getMyRequests(filters?: GetRequestsFilters) {
+export function getMyRequests(filters: GetRequestsFilters, projection: 'summary'): ReturnType<typeof listRequestSummaries>
+export function getMyRequests(filters?: GetRequestsFilters): ReturnType<typeof listRequests>
+export async function getMyRequests(filters?: GetRequestsFilters, projection?: 'summary') {
   const currentUser = await getCurrentUser()
 
   if (!currentUser) {
@@ -394,6 +400,25 @@ export async function getMyRequests(filters?: GetRequestsFilters) {
     AND: [visibilityWhere, buildRequestFilters(filters, unitSubtreeIds)],
   }
 
+  return projection === 'summary' ? listRequestSummaries(requestWhere) : listRequests(requestWhere)
+}
+
+async function listRequestSummaries(where: Prisma.requestsWhereInput) {
+  const requests = await prisma.requests.findMany({
+    where,
+    orderBy: requestListOrder,
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      organizationUnit: { select: { name: true } },
+      requester: { select: { name: true } },
+    },
+  })
+  return requests.map(({ organizationUnit, ...request }) => ({ ...request, department: organizationUnit }))
+}
+
+async function listRequests(requestWhere: Prisma.requestsWhereInput) {
   const requests = await prisma.requests.findMany({
     where: requestWhere,
     select: {
@@ -504,9 +529,7 @@ export async function getMyRequests(filters?: GetRequestsFilters) {
         },
       },
     },
-    orderBy: {
-      createdAt: 'desc',
-    },
+    orderBy: requestListOrder,
   })
 
   const withCandidateNames = <T extends {

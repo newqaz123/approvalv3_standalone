@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { z } from 'zod'
+import * as currentInstance from '@/lib/approval-engine/current-instance'
+import { descendantUnitIds } from '@/lib/organization/hierarchy'
+import { isAwaitingReworkAfterRejection } from '@/lib/request-rejection-state'
+import * as visibility from '@/lib/request-visibility/scope'
+import { createFixtureCompiler } from './fixture-script'
+
+const compile = createFixtureCompiler()
+const units = [{ id: 'root', parentId: null }, { id: 'team', parentId: 'root' }]
+
+// Newest first, six matches per searchable field, including description-only matches.
+const matches = Array.from({ length: 24 }, (_, i) => {
+  const id = i % 4 === 2 ? `AB-${i}` : `R-${i}`
+  const createdAt = new Date(Date.UTC(2026, 0, 24 - i))
+  const requester = { id: `u${i}`, name: i % 4 === 3 ? 'Abigail' : 'Kim' }
+  const pending = {
+    id: `${id}-p`, status: 'pending', order: 2, approvedAt: null, isFinalApproval: true,
+    approver: null, requiredApprover: null, instanceId: id, instance: { supersededAt: null },
+    candidateGroup: { members: [{ capturedDisplayName: 'Lee' }, { capturedDisplayName: 'Sam' }] },
+  }
+  const approved = { ...pending, id: `${id}-a`, order: 1, status: 'approved', approvedAt: createdAt,
+    approver: { name: 'Lee' }, candidateGroup: null, isFinalApproval: false }
+  return {
+    id, title: i % 4 === 0 ? 'Lab pump' : 'Pump', description: i % 4 === 1 ? 'Replace cable' : 'Repair',
+    status: i % 2 ? 'FinalApproval' : 'DesignCostEstimationApproval', createdAt, updatedAt: createdAt,
+    requester, requesterId: requester.id, organizationUnit: i ? { id: 'team', name: 'Operations' } : null,
+    workRequisitionReceived: false, workRequisitionReceivedAt: null, workRequisitionReceivedBy: null,
+    _count: { fileAttachments: 2 }, engineerAssignments: [{ engineer: { id: 'e', name: 'Jo' } }],
+    approvals: [approved, pending], solutions: [{ id: `s${i}`, approvals: [{ ...pending, id: `sa${i}` }] }],
+  }
+})
+
+type Select = { [field: string]: true | { select: Select } }
+type Query = { where: { AND: unknown[] }, orderBy: unknown, select: Select }
+
+// Apply the actual Prisma select to the matched rows and count non-null related objects by path.
+function project(row: unknown, select: Select, loads: Record<string, number>, path = ''): unknown {
+  if (row === null) return null
+  if (Array.isArray(row)) return row.map(item => project(item, select, loads, path))
+  if (path) loads[path] = (loads[path] ?? 0) + 1
+  return Object.fromEntries(Object.entries(select).map(([field, spec]) => {
+    const value = (row as Record<string, unknown>)[field]
+    return [field, spec === true ? value : project(value, spec.select, loads, path ? `${path}.${field}` : field)]
+  }))
+}
+
+function fixture(role: 'admin' | 'general_dept' | null) {
+  const reads: { query: Query, bytes: number, loads: Record<string, number> }[] = []
+  const user = role && { id: 'viewer', role, isActive: true }
+  const prisma = {
+    user: { findUnique: () => user },
+    organization_assignments: { findFirst: () => null },
+    organization_units: { findMany: () => units },
+    requests: { findMany(query: Query) {
+      const loads = {}
+      const rows = project(role === 'admin' ? matches : [], query.select, loads)
+      reads.push({ query: structuredClone(query), bytes: Buffer.byteLength(JSON.stringify(rows)), loads })
+      return rows
+    } },
+  }
+  const actions = {}
+  const dependencies: Record<string, unknown> = {
+    'next/server': { NextResponse: Response }, zod: { z },
+    '@/lib/attachments/policy': { MAX_ATTACHMENTS_PER_FORM: 10 },
+    '@/lib/schemas/solution-schemas': { descriptionSchema: z.string() },
+    '@/lib/schemas/cancellation-schemas': { cancellationReasonSchema: z.string() },
+    '@/lib/prisma': { default: prisma }, '@/lib/cache/user-cache': { getCurrentUser: () => user },
+    '@/lib/approval-engine/current-instance': currentInstance,
+    '@/lib/request-rejection-state': { isAwaitingReworkAfterRejection },
+    '@/lib/organization/hierarchy': { descendantUnitIds }, '@/lib/request-visibility/scope': visibility,
+    '@/server-actions/requests': actions,
+  }
+  const require = (name: string) => dependencies[name]
+  compile('src/server-actions/requests.ts').runInNewContext({ exports: actions, require })
+  const route = {} as { GET(request: { nextUrl: URL }): Promise<Response> }
+  compile('src/app/api/requests/route.ts').runInNewContext({ exports: route, require })
+  const get = (params: string) => route.GET({ nextUrl: new URL(`https://example.test/api/requests?${params}`) })
+  return { get, reads }
+}
+
+test('audit picker retains every match in list order while loading only the two names', async t => {
+  const card = readFileSync('src/components/admin/request-export-card.tsx', 'utf8')
+  assert.match(card, /search=\$\{encodeURIComponent\(searchQuery\)\}&projection=summary/)
+  const { get, reads } = fixture('admin')
+  const full = await get('search=ab&take=20')
+  const summary = await get('search=ab&projection=summary')
+  assert.equal(full.status, 200)
+  assert.equal(summary.status, 200)
+  const before = await full.text()
+  const after = await summary.text()
+  const list = JSON.parse(before)
+  assert.equal(list.length, 24)
+  assert.ok(list[0].approvals.length && list[0].engineerAssignments.length && list[0]._count.fileAttachments)
+  assert.deepEqual(JSON.parse(after), matches.map(({ id, title, status, organizationUnit, requester }) => ({
+    id, title, status, department: organizationUnit && { name: organizationUnit.name }, requester: { name: requester.name },
+  })))
+  assert.equal(reads.length, 2)
+  const [ordinary, picker] = reads
+  const contains = { contains: 'ab', mode: 'insensitive' }
+  const where = { AND: [{ isDeleted: false, isArchived: false }, { AND: [{ OR: [
+    { title: contains }, { description: contains }, { id: contains }, { requester: { name: contains } },
+  ] }] }] }
+  assert.deepEqual(ordinary.query.where, where)
+  assert.deepEqual(ordinary.query.orderBy, { createdAt: 'desc' })
+  assert.deepEqual(picker.query, {
+    where, orderBy: ordinary.query.orderBy, select: {
+      id: true, title: true, status: true,
+      organizationUnit: { select: { name: true } }, requester: { select: { name: true } },
+    },
+  })
+  assert.equal(ordinary.loads.approvals, 48)
+  assert.equal(ordinary.loads['solutions.approvals'], 24)
+  assert.deepEqual(picker.loads, { organizationUnit: 23, requester: 24 })
+  assert.ok(picker.bytes < ordinary.bytes && Buffer.byteLength(after) < Buffer.byteLength(before))
+  t.diagnostic(`Prisma JSON bytes ${ordinary.bytes} -> ${picker.bytes}, HTTP JSON bytes ${Buffer.byteLength(before)} -> ${Buffer.byteLength(after)}`)
+  t.diagnostic(`Fixture loads ${JSON.stringify(ordinary.loads)} -> ${JSON.stringify(picker.loads)}`)
+})
+
+test('only explicit summary changes the select, preserving scoped visibility and combined filters', async () => {
+  const { get, reads } = fixture('general_dept')
+  const params = 'unitId=root&statuses=Completed&statuses=Cancelled&requesterId=u1&dateFrom=2026-01-01&dateTo=2026-01-31&wrStatus=received&search=ab&includeArchived=true'
+  for (const suffix of ['', '&projection=unknown', '&projection=summary']) {
+    assert.equal((await get(params + suffix)).status, 200)
+  }
+  const [list, unknown, picker] = reads
+  assert.deepEqual(unknown.query, list.query)
+  assert.deepEqual(picker.query.where, list.query.where)
+  assert.deepEqual(picker.query.orderBy, list.query.orderBy)
+  assert.equal(picker.query.select.approvals, undefined)
+  const [scope, filters] = picker.query.where.AND
+  assert.deepEqual(scope, await visibility.buildRequestVisibilityWhere({
+    findActor: async () => ({ id: 'viewer', role: 'general_dept', isActive: true, assignmentUnitId: null, sharingScopeUnitIds: [], managedUnitIds: [] }),
+    findRequest: async () => null,
+  }, { userId: 'viewer', includeArchived: false }))
+  assert.equal((filters as { AND: unknown[] }).AND.length, 6)
+})
+
+test('neither projection reads requests without a current user', async () => {
+  const { get, reads } = fixture(null)
+  for (const params of ['search=ab', 'search=ab&projection=summary']) {
+    assert.equal((await get(params)).status, 500)
+  }
+  assert.equal(reads.length, 0)
+})
