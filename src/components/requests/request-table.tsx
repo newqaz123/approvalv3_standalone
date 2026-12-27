@@ -60,14 +60,12 @@ export type RequestListRow = {
 
 interface RequestTableProps {
 	initialData: RequestListRow[];
-	onDataRefresh?: () => void;
 	canArchive?: boolean;
 	onArchived?: (requestId: string) => void;
 }
 
 export function RequestTable({
 	initialData: data,
-	onDataRefresh,
 	canArchive = false,
 	onArchived,
 }: RequestTableProps) {
@@ -378,7 +376,6 @@ export function RequestTable({
 					requestId={selectedRequestId}
 					open={isModalOpen}
 					onOpenChange={setIsModalOpen}
-					onActionComplete={onDataRefresh}
 				/>
 			)}
 			{showArchive && onArchived && (

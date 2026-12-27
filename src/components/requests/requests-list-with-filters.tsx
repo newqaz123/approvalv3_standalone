@@ -110,7 +110,6 @@ export function RequestsListWithFilters({
       >
         <RequestTable
           initialData={requests}
-          onDataRefresh={refreshData}
           canArchive={canArchive}
           onArchived={handleArchived}
         />
