@@ -284,14 +284,15 @@ async function createInlineImageRowUnderSessionQuotaLock(
       deletionPendingAt: null,
       references: { none: {} },
     }
-    const [count, sizes] = await Promise.all([
-      tx.inline_description_images.count({ where }),
-      tx.inline_description_images.aggregate({ where, _sum: { originalSize: true } }),
-    ])
-    if (count >= MAX_INLINE_IMAGES) {
+    const usage = await tx.inline_description_images.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: { originalSize: true },
+    })
+    if (usage._count._all >= MAX_INLINE_IMAGES) {
       return { created: false, reason: 'image-count' }
     }
-    if ((sizes._sum.originalSize ?? 0) + input.originalSize > MAX_INLINE_DESCRIPTION_BYTES) {
+    if ((usage._sum.originalSize ?? 0) + input.originalSize > MAX_INLINE_DESCRIPTION_BYTES) {
       return { created: false, reason: 'original-bytes' }
     }
 
