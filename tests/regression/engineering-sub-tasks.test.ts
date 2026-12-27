@@ -312,7 +312,7 @@ describe("engineering sub-task request and filter wiring", () => {
 		const dashboard = readFileSync("src/server-actions/dashboard.ts", "utf8");
 
 		assert.match(requests, /workRequisitionReceived: true/);
-		assert.match(dashboard, /getMyRequests\(\{ wrStatus: "all" \}\)/);
+		assert.match(dashboard, /getMyRequests\(\{ wrStatus: "all" \}, "followUp"\)/);
 
 		assert.match(
 			requests,

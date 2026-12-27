@@ -307,13 +307,13 @@ describe('budget unitId path uses organization units', () => {
 })
 
 describe('leftover Prisma department.id consumers rebase onto organizationUnit', () => {
-  it('loads follow-up dashboard rows through the shared organization-unit request query', () => {
+  it('shares the request query with follow-up and maps organizationUnit on full rows', () => {
     const dashboard = read('src/server-actions/dashboard.ts')
-    assert.match(dashboard, /getMyRequests\(\{ wrStatus: "all" \}\)/)
-    const source = sliceBetween('src/server-actions/requests.ts', 'export async function getMyRequests', 'export async function getRequest')
+    assert.match(dashboard, /getMyRequests\(\{ wrStatus: "all" \}, "followUp"\)/)
+    const source = sliceBetween('src/server-actions/requests.ts', 'async function listRequests(', 'export async function getRequest')
     assert.match(source, /organizationUnit:\s*\{\s*select:\s*\{\s*id:\s*true,\s*name:\s*true/)
     assert.doesNotMatch(source, /department:\s*\{\s*select:\s*\{\s*id:\s*true,\s*name:\s*true/)
-    assert.match(source, /department:\s*req\.organizationUnit/)
+    assert.match(source, /department:\s*organizationUnit/)
   })
 
   it('maps engineering action-list rows from organizationUnit', () => {

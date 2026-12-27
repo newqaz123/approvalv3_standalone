@@ -225,7 +225,7 @@ describe('retention backup folders', () => {
     assert.match(engineering, /AND: \[\s*visibilityWhere/)
 
     const followUp = bodyOf(dashboard, 'export async function getFollowUpDashboard')
-    assert.match(followUp, /getMyRequests\(\{ wrStatus: "all" \}\)/)
+    assert.match(followUp, /getMyRequests\(\{ wrStatus: "all" \}, "followUp"\)/)
     const visibleRequests = bodyOf(requestsActions, 'export async function getMyRequests')
     assert.match(visibleRequests, /includeArchived: filters\?\.includeArchived === true/)
     assert.match(visibleRequests, /AND: \[visibilityWhere, buildRequestFilters/)

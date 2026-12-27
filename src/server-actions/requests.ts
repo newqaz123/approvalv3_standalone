@@ -379,8 +379,9 @@ export type RequestSummaryRow = Awaited<ReturnType<typeof listRequestSummaries>>
  * Status, archive, search, and other filters are ANDed and never overwrite visibility OR.
  */
 export function getMyRequests(filters: GetRequestsFilters, projection: 'summary'): ReturnType<typeof listRequestSummaries>
+export function getMyRequests(filters: GetRequestsFilters, projection: 'followUp'): ReturnType<typeof listFollowUpRequests>
 export function getMyRequests(filters?: GetRequestsFilters): ReturnType<typeof listRequests>
-export async function getMyRequests(filters?: GetRequestsFilters, projection?: 'summary') {
+export async function getMyRequests(filters?: GetRequestsFilters, projection?: 'summary' | 'followUp') {
   const currentUser = await getCurrentUser()
 
   if (!currentUser) {
@@ -400,7 +401,9 @@ export async function getMyRequests(filters?: GetRequestsFilters, projection?: '
     AND: [visibilityWhere, buildRequestFilters(filters, unitSubtreeIds)],
   }
 
-  return projection === 'summary' ? listRequestSummaries(requestWhere) : listRequests(requestWhere)
+  if (projection === 'summary') return listRequestSummaries(requestWhere)
+  if (projection === 'followUp') return listFollowUpRequests(requestWhere)
+  return listRequests(requestWhere)
 }
 
 async function listRequestSummaries(where: Prisma.requestsWhereInput) {
@@ -418,9 +421,14 @@ async function listRequestSummaries(where: Prisma.requestsWhereInput) {
   return requests.map(({ organizationUnit, ...request }) => ({ ...request, department: organizationUnit }))
 }
 
-async function listRequests(requestWhere: Prisma.requestsWhereInput) {
-  const requests = await prisma.requests.findMany({
-    where: requestWhere,
+// Both lists use the same approval chains. Only the full worklist needs the
+// acting approvers, department, WR receipt details and attachment count.
+function readRequestList<const RequestFields extends object, const ApprovalFields extends object>(
+  where: Prisma.requestsWhereInput,
+  extra: { request: RequestFields; approval: ApprovalFields },
+) {
+  const query = {
+    where,
     select: {
       id: true,
       title: true,
@@ -428,29 +436,12 @@ async function listRequests(requestWhere: Prisma.requestsWhereInput) {
       createdAt: true,
       updatedAt: true,
       workRequisitionReceived: true,
-      workRequisitionReceivedAt: true,
-      workRequisitionReceivedBy: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
+      ...extra.request,
       requesterId: true,
-      organizationUnit: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
       requester: {
         select: {
           id: true,
           name: true,
-        },
-      },
-      _count: {
-        select: {
-          fileAttachments: true,
         },
       },
       solutions: {
@@ -462,13 +453,11 @@ async function listRequests(requestWhere: Prisma.requestsWhereInput) {
               status: true,
               instanceId: true,
               instance: { select: { supersededAt: true } },
-              approver: {
-                select: { name: true },
-              },
+              ...extra.approval,
               requiredApprover: {
                 select: { name: true },
               },
-                            order: true,
+              order: true,
               approvedAt: true,
               candidateGroup: {
                 select: {
@@ -505,14 +494,10 @@ async function listRequests(requestWhere: Prisma.requestsWhereInput) {
           status: true,
           instanceId: true,
           instance: { select: { supersededAt: true } },
-                    order: true,
+          order: true,
           approvedAt: true,
           isFinalApproval: true,
-          approver: {
-            select: {
-              name: true,
-            },
-          },
+          ...extra.approval,
           requiredApprover: {
             select: {
               name: true,
@@ -530,82 +515,66 @@ async function listRequests(requestWhere: Prisma.requestsWhereInput) {
       },
     },
     orderBy: requestListOrder,
+  } as const satisfies Prisma.requestsFindManyArgs
+  return prisma.requests.findMany(query)
+}
+
+async function listFollowUpRequests(where: Prisma.requestsWhereInput) {
+  const requests = await readRequestList(where, { request: {}, approval: {} })
+  return requests.map(mapListRequest)
+}
+
+async function listRequests(where: Prisma.requestsWhereInput) {
+  const requests = await readRequestList(where, {
+    request: {
+      workRequisitionReceivedAt: true,
+      workRequisitionReceivedBy: { select: { id: true, name: true } },
+      organizationUnit: { select: { id: true, name: true } },
+      _count: { select: { fileAttachments: true } },
+    },
+    approval: { approver: { select: { name: true } } },
+  })
+  return requests.map(req => {
+    const { organizationUnit, ...row } = mapListRequest(req)
+    return { ...row, department: organizationUnit }
+  })
+}
+
+type ListRequest = Awaited<ReturnType<typeof readRequestList>>[number]
+type ListApproval = ListRequest['solutions'][number]['approvals'][number]
+
+function mapListRequest<Request extends { status: string }, Approval extends ListApproval>(
+  req: Request & {
+    approvals: (Approval & { isFinalApproval: boolean })[]
+    solutions: { approvals: Approval[] }[]
+  },
+) {
+  const { approvals: requestApprovals, solutions, ...request } = req
+  const solutionApprovals = solutions[0]?.approvals ?? []
+  const rawApprovals = req.status === 'DesignCostEstimationApproval' && solutions.length > 0
+    ? solutionApprovals.map(approval => ({ ...approval, isFinalApproval: false }))
+    : requestApprovals
+
+  // A superseded rejection must not hide a resubmitted request's current state.
+  const approvals = rawApprovals.filter(isCurrentInstanceApproval).map((approval) => {
+    const { instanceId: _instanceId, instance: _instance, candidateGroup, ...row } = approval
+    const step = { ...row, requiredLevel: row.order }
+    if (row.status !== 'pending' || row.requiredApprover) return step
+    return {
+      ...step,
+      potentialApprovers: (candidateGroup?.members ?? []).map(member => ({ name: member.capturedDisplayName })),
+    }
   })
 
-  const withCandidateNames = <T extends {
-    status: string
-    requiredApprover?: { name: string } | null
-    candidateGroup?: { members: Array<{ capturedDisplayName: string }> } | null
-  }>(approval: T) => {
-    const { candidateGroup, ...rest } = approval
-    if (approval.status !== 'pending' || approval.requiredApprover) {
-      return rest
-    }
-    return {
-      ...rest,
-      potentialApprovers: (candidateGroup?.members ?? []).map((member) => ({ name: member.capturedDisplayName })),
-    }
-  }
-
-  // Map requests to include proper approvals based on status
-  // DesignCostEstimationApproval shows solution approvals, otherwise show request approvals
-  const requestsWithApprovals = await Promise.all(requests.map(async (req) => {
-    const useSolutionApprovals = req.status === 'DesignCostEstimationApproval' && req.solutions.length > 0
-
-    // Map solution approvals to request approval format
-    const solutionApprovals = useSolutionApprovals && req.solutions[0]?.approvals
-      ? req.solutions[0].approvals.map(sa => ({
-          id: sa.id,
-          status: sa.status,
-          approver: sa.approver ? { name: sa.approver.name } : null,
-          requiredApprover: sa.requiredApprover ? { name: sa.requiredApprover.name } : null,
-          requiredLevel: sa.order,
-          order: sa.order,
-          approvedAt: sa.approvedAt,
-          isFinalApproval: false, // Solution approvals are not final approvals
-          candidateGroup: sa.candidateGroup,
-          instanceId: sa.instanceId,
-          instance: sa.instance,
-        }))
-      : []
-
-    const rawApprovals = useSolutionApprovals ? solutionApprovals : req.approvals
-    // The badge shows the current attempt only; a superseded rejection
-    // would otherwise hide a resubmitted request's "Approving" state.
-    const approvals = rawApprovals.filter(isCurrentInstanceApproval).map((approval) => {
-      const { instanceId: _instanceId, instance: _instance, ...row } = approval
-      return {
-        ...withCandidateNames(row),
-        requiredLevel: row.order,
-      }
-    })
-
-    return {
-      id: req.id,
-      title: req.title,
+  return {
+    ...request,
+    hasRejection: isAwaitingReworkAfterRejection({
       status: req.status,
-      createdAt: req.createdAt,
-      updatedAt: req.updatedAt,
-      workRequisitionReceived: req.workRequisitionReceived,
-      workRequisitionReceivedAt: req.workRequisitionReceivedAt,
-      workRequisitionReceivedBy: req.workRequisitionReceivedBy,
-      requesterId: req.requesterId,
-      department: req.organizationUnit,
-      requester: req.requester,
-      _count: req._count,
-      // Red only while a rejection of the current attempt is waiting for
-      // rework; superseded attempts and earlier stages do not count.
-      hasRejection: isAwaitingReworkAfterRejection({
-        status: req.status,
-        requestApprovals: req.approvals,
-        solutionApprovals: req.solutions[0]?.approvals ?? [],
-      }),
-      engineerAssignments: req.engineerAssignments,
-      approvals,
-    }
-  }))
-
-  return requestsWithApprovals
+      requestApprovals,
+      solutionApprovals,
+    }),
+    approvals,
+  }
 }
 
 /**

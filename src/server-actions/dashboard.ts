@@ -28,7 +28,7 @@ export async function getFollowUpDashboard() {
 
 	const locale = await getRequestLocale();
 	const t = createTranslator(locale);
-	const visible = await getMyRequests({ wrStatus: "all" });
+	const visible = await getMyRequests({ wrStatus: "all" }, "followUp");
 	const sendBackIds = visible
 		.filter((request) => request.status === "SendBackToRequester")
 		.map((request) => request.id);

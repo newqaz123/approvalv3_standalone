@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { z } from 'zod'
 import * as currentInstance from '@/lib/approval-engine/current-instance'
+import { buildFollowUpDashboard, type FollowUpVisibleRequest } from '@/lib/follow-up-dashboard'
 import { descendantUnitIds } from '@/lib/organization/hierarchy'
 import { isAwaitingReworkAfterRejection } from '@/lib/request-rejection-state'
 import * as visibility from '@/lib/request-visibility/scope'
@@ -47,7 +48,7 @@ function project(row: unknown, select: Select, loads: Record<string, number>, pa
   }))
 }
 
-function fixture(role: 'admin' | 'general_dept' | null) {
+function fixture(role: 'admin' | 'general_dept' | null, records: readonly unknown[] = matches) {
   const reads: { query: Query, bytes: number, loads: Record<string, number> }[] = []
   const user = role && { id: 'viewer', role, isActive: true }
   const prisma = {
@@ -56,12 +57,12 @@ function fixture(role: 'admin' | 'general_dept' | null) {
     organization_units: { findMany: () => units },
     requests: { findMany(query: Query) {
       const loads = {}
-      const rows = project(role === 'admin' ? matches : [], query.select, loads)
+      const rows = project(role === 'admin' ? records : [], query.select, loads)
       reads.push({ query: structuredClone(query), bytes: Buffer.byteLength(JSON.stringify(rows)), loads })
       return rows
     } },
   }
-  const actions = {}
+  const actions = {} as Pick<typeof import('@/server-actions/requests'), 'getMyRequests'>
   const dependencies: Record<string, unknown> = {
     'next/server': { NextResponse: Response }, zod: { z },
     '@/lib/attachments/policy': { MAX_ATTACHMENTS_PER_FORM: 10 },
@@ -78,7 +79,7 @@ function fixture(role: 'admin' | 'general_dept' | null) {
   const route = {} as { GET(request: { nextUrl: URL }): Promise<Response> }
   compile('src/app/api/requests/route.ts').runInNewContext({ exports: route, require })
   const get = (params: string) => route.GET({ nextUrl: new URL(`https://example.test/api/requests?${params}`) })
-  return { get, reads }
+  return { get, reads, getMyRequests: actions.getMyRequests }
 }
 
 test('audit picker retains every match in list order while loading only the two names', async t => {
@@ -119,14 +120,15 @@ test('audit picker retains every match in list order while loading only the two 
   t.diagnostic(`Fixture loads ${JSON.stringify(ordinary.loads)} -> ${JSON.stringify(picker.loads)}`)
 })
 
-test('only explicit summary changes the select, preserving scoped visibility and combined filters', async () => {
+test('only explicit summary changes the HTTP select, preserving scoped visibility and combined filters', async () => {
   const { get, reads } = fixture('general_dept')
   const params = 'unitId=root&statuses=Completed&statuses=Cancelled&requesterId=u1&dateFrom=2026-01-01&dateTo=2026-01-31&wrStatus=received&search=ab&includeArchived=true'
-  for (const suffix of ['', '&projection=unknown', '&projection=summary']) {
+  for (const suffix of ['', '&projection=unknown', '&projection=followUp', '&projection=summary']) {
     assert.equal((await get(params + suffix)).status, 200)
   }
-  const [list, unknown, picker] = reads
+  const [list, unknown, followUp, picker] = reads
   assert.deepEqual(unknown.query, list.query)
+  assert.deepEqual(followUp.query, list.query)
   assert.deepEqual(picker.query.where, list.query.where)
   assert.deepEqual(picker.query.orderBy, list.query.orderBy)
   assert.equal(picker.query.select.approvals, undefined)
@@ -138,8 +140,71 @@ test('only explicit summary changes the select, preserving scoped visibility and
   assert.equal((filters as { AND: unknown[] }).AND.length, 6)
 })
 
-test('neither projection reads requests without a current user', async () => {
-  const { get, reads } = fixture(null)
+test('follow-up omits only unused list fields and produces the same dashboard', async t => {
+  const [approved, pending] = matches[0].approvals
+  const rejected = { ...approved, status: 'rejected' }
+  const superseded = { ...rejected, instance: { supersededAt: matches[0].createdAt } }
+  const required = { ...pending, requiredApprover: { name: 'Kai' } }
+  const rows = [
+    { ...matches[0], solutions: [{ id: 'design', approvals: [approved, required] }] },
+    { ...matches[1], approvals: [superseded, pending] },
+    { ...matches[2], status: 'SentToEngineer', solutions: [{ id: 'rework', approvals: [rejected] }] },
+    { ...matches[3], status: 'Completed', approvals: [approved], workRequisitionReceived: true,
+      workRequisitionReceivedBy: matches[3].requester, workRequisitionReceivedAt: matches[3].updatedAt },
+    { ...matches[4], status: 'Completed', approvals: [approved] },
+    ...matches.slice(5),
+  ]
+  const { getMyRequests, reads } = fixture('admin', rows)
+  const full = await getMyRequests({ wrStatus: 'all' })
+  const followUp = await getMyRequests({ wrStatus: 'all' }, 'followUp')
+  assert.equal(reads.length, 2)
+  const [before, after] = reads
+  t.diagnostic(`Follow-up Prisma JSON bytes ${before.bytes} -> ${after.bytes}`)
+  t.diagnostic(`Fixture loads ${JSON.stringify(before.loads)} -> ${JSON.stringify(after.loads)}`)
+
+  // Where, ordering, latest solution, current instances and candidate limits stay identical.
+  const expected = structuredClone(before.query)
+  for (const field of ['organizationUnit', 'workRequisitionReceivedBy', 'workRequisitionReceivedAt', '_count']) {
+    assert.ok(expected.select[field])
+    delete expected.select[field]
+  }
+  const solutions = expected.select.solutions
+  assert.ok(solutions !== true)
+  for (const approvals of [expected.select.approvals, solutions.select.approvals]) {
+    assert.ok(approvals !== true)
+    assert.deepEqual(approvals.select.approver, { select: { name: true } })
+    delete approvals.select.approver
+  }
+  assert.deepEqual(after.query, expected)
+  assert.ok(after.bytes < before.bytes)
+  assert.equal(full[0].approvals[0].approver?.name, 'Lee')
+  assert.equal(full[1].department?.name, 'Operations')
+  assert.equal(full[3].workRequisitionReceivedBy?.name, 'Abigail')
+  assert.equal(full[3]._count.fileAttachments, 2)
+  assert.deepEqual(structuredClone(followUp), structuredClone(full.map(({
+    department, workRequisitionReceivedBy, workRequisitionReceivedAt, _count, approvals, ...request
+  }) => ({
+    ...request,
+    approvals: approvals.map(({ approver, ...step }) => step),
+  }))))
+
+  const dashboard = (visible: FollowUpVisibleRequest[]) => buildFollowUpDashboard({
+    visible, currentUserId: 'u1', departmentName: 'Operations', now: Date.UTC(2026, 0, 25),
+  })
+  const result = dashboard(followUp)
+  assert.deepEqual(result, dashboard(full))
+  assert.equal(result.awaitingOthers[0].nextLabel, 'Design & cost · Kai')
+  assert.equal(result.awaitingRequestApproval[0].nextLabel, 'Final approval · Lee or Sam')
+  assert.equal(result.awaitingRequestApproval[0].hasRejection, false)
+  assert.equal(result.awaitingOthers[1].nextLabel, 'PIC: Jo')
+  assert.equal(result.awaitingOthers[1].hasRejection, true)
+  assert.equal(result.flow.completedWr, 1)
+  assert.deepEqual(result.completedNoWr.map(row => row.id), [matches[4].id])
+})
+
+test('no projection reads requests without a current user', async () => {
+  const { get, reads, getMyRequests } = fixture(null)
+  await assert.rejects(getMyRequests({ wrStatus: 'all' }, 'followUp'), /User not found/)
   for (const params of ['search=ab', 'search=ab&projection=summary']) {
     assert.equal((await get(params)).status, 500)
   }
