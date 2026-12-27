@@ -431,7 +431,10 @@ function moduleFixture(request: Record<string, unknown> = {}) {
     '@/lib/solution-work-actor': { createSolutionWorkActorDb() {}, async isActorSolutionWorker() { return true } },
     '@/lib/request-visibility/scope': { createRequestVisibilityDb() { return data.db }, buildRequestVisibilityWhere },
     '@/server-actions/requests': {
-      async getRequestsNeedingEngineeringAction() { return { needsApproval: [] } },
+      async getRequestsNeedingEngineeringAction(...args: unknown[]) {
+        assert.deepEqual(args, ['approvalsOnly'])
+        return { needsSolution: [], needsApproval: [] }
+      },
       async getEngineeringUsers() { return [] },
     },
     '@/server-actions/engineering-sub-tasks': { async getEngineeringSubTaskOptions() { return { stages: [], subcontractors: [] } } },

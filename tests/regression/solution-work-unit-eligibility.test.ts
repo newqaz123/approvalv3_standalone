@@ -109,15 +109,16 @@ describe('solution-work surfaces are unit-flag gated, not role gated', () => {
     const page = read('src/app/(dashboard)/engineering/page.tsx')
     assert.doesNotMatch(page, /role\s*!==\s*["']engineering["']/)
     assert.match(page, /isActorSolutionWorker\(/)
-    // never pass a client/user id into the needs-action query
-    assert.match(page, /getRequestsNeedingEngineeringAction\(\)/)
+    // The only argument is the queue selection, never a client/user id.
+    assert.match(page, /getRequestsNeedingEngineeringAction\(\s*["']approvalsOnly["']\s*\)/)
   })
 
   it('getRequestsNeedingEngineeringAction derives the actor from the session, not a parameter', () => {
     const body = bodyOf('src/server-actions/requests.ts', 'export async function getRequestsNeedingEngineeringAction')
-    assert.match(body, /export async function getRequestsNeedingEngineeringAction\(\)/)
+    assert.match(body, /^export async function getRequestsNeedingEngineeringAction\(\s*mode\?:\s*["']approvalsOnly["']\s*\)/)
     assert.match(body, /await auth\(\)/)
-    assert.match(body, /isActorSolutionWorker\(/)
+    assert.match(body, /const userId = authUser\?\.id/)
+    assert.match(body, /isActorSolutionWorker\(createSolutionWorkActorDb\(prisma\), userId\)/)
     assert.doesNotMatch(body, /role\s*!==\s*'engineering'/)
   })
 
