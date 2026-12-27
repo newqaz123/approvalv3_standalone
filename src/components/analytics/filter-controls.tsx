@@ -69,30 +69,28 @@ export function FilterControls({ filters, onFilterChange }: FilterControlsProps)
 
   const hasActiveFilters = !!(unitId || status || requesterId)
 
-  /**
-   * Apply filters and notify parent component
-   */
-  function handleApplyFilter() {
-    const newFilters: AnalyticsFilters = {
-      dateRange,
-      ...(unitId && { unitId }),
-      ...(status && { status }),
-      ...(requesterId && { requesterId }),
-    }
-    onFilterChange(newFilters)
-  }
-
   function clearFilters() {
     setUnitId(undefined)
     setStatus(undefined)
     setRequesterId(undefined)
   }
 
-  // Auto-apply filters when any filter changes
+  // The server page has already loaded the unfiltered 30-day view.
+  const lastApplied = React.useRef<AnalyticsFilters>({ dateRange: '30days' })
   React.useEffect(() => {
-    handleApplyFilter()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateRange, unitId, status, requesterId])
+    const previous = lastApplied.current
+    if (previous.dateRange === dateRange && previous.unitId === unitId &&
+        previous.status === status && previous.requesterId === requesterId) return
+
+    const next: AnalyticsFilters = {
+      dateRange,
+      ...(unitId && { unitId }),
+      ...(status && { status }),
+      ...(requesterId && { requesterId }),
+    }
+    lastApplied.current = next
+    onFilterChange(next)
+  }, [dateRange, unitId, status, requesterId, onFilterChange])
 
   return (
     <div className="space-y-3">
