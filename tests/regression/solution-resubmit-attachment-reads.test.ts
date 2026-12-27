@@ -12,16 +12,21 @@ import { createFixtureCompiler } from './fixture-script'
 const action = createFixtureCompiler()('src/server-actions/solutions.ts')
 const user = { id: 'engineer', isActive: true }
 const unit = { id: 'engineering', parentId: null, isActive: true, canWorkOnSolutions: true }
-const solution = { id: 'solution', approvals: [{ status: 'rejected' }] }
 const draftId = randomUUID()
 const filePath = createSolutionDraftReadyPath(draftId, randomUUID(), 'plan.pdf')
 
-for (const [scenario, newFileIds, expected] of [
-  ['no uploads', [], ['deletable']],
-  ['ready upload', [draftId], ['verify', 'exists', 'deletable', 'link']],
-  ['unknown upload', [randomUUID()], ['verify']],
+for (const [scenario, rejection, newFileIds, expected, error] of [
+  ['no uploads', 'solution', [], ['deletable']],
+  ['ready upload', 'solution', [draftId], ['verify', 'exists', 'deletable', 'link']],
+  ['final rejection', 'final', [draftId], ['verify', 'exists', 'deletable', 'link']],
+  ['no current rejection', 'none', [draftId], [], /Can only resubmit rejected solutions/],
+  ['unknown upload', 'solution', [randomUUID()], ['verify'], /One or more new attachments are invalid or no longer available/],
+  ['invalid removal', 'solution', [draftId], ['verify', 'exists', 'deletable'], /One or more deleted attachments are invalid or no longer available/],
 ] as const) {
   test(`solution resubmission attachment reads with ${scenario}`, async t => {
+    const solution = { id: 'solution', approvals: rejection === 'solution' ? [{ status: 'rejected' }] : [] }
+    const approvals = rejection === 'final' ? [{ status: 'rejected', isFinalApproval: true }] : []
+    const deletedFileIds = scenario === 'invalid removal' ? [randomUUID()] : []
     const calls: string[] = []
     const tx = {
       solutions: { update: () => solution },
@@ -30,6 +35,7 @@ for (const [scenario, newFileIds, expected] of [
         findMany({ where }: { where: { solutionId: string | null, id: { in: string[] } } }) {
           if (where.solutionId === solution.id) {
             calls.push('deletable')
+            assert.deepEqual([...where.id.in], deletedFileIds)
             return []
           }
           calls.push('verify')
@@ -43,7 +49,26 @@ for (const [scenario, newFileIds, expected] of [
       user: { findUnique: () => user },
       organization_assignments: { findFirst: () => ({ unitId: unit.id }) },
       organization_units: { findMany: () => [unit] },
-      requests: { findUnique: () => ({ status: 'SentToEngineer', solutions: [solution], approvals: [] }) },
+      requests: {
+        findUnique({ include }: { include: { solutions: { include: object } } }) {
+          const relations = Object.keys(include).length + Object.keys(include.solutions.include).length
+          t.diagnostic(`request preload relations: ${relations}`)
+          const rejected = { status: 'rejected', OR: CURRENT_INSTANCE_ROW_FILTER }
+          assert.deepEqual(structuredClone(include), {
+            solutions: {
+              include: { approvals: { where: rejected } },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+            approvals: {
+              where: { ...rejected, isFinalApproval: true },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+          })
+          return { status: 'SentToEngineer', solutions: [solution], approvals }
+        },
+      },
       solution_approvals: { findFirst: () => null },
       $transaction: (work: (db: typeof tx) => unknown) => work(tx),
     }
@@ -68,10 +93,10 @@ for (const [scenario, newFileIds, expected] of [
     const result = actions.resubmitSolution({
       requestId: randomUUID(), inlineImageSessionId: randomUUID(), title: 'Revision', description: 'Updated plan',
       cost: 100, currency: 'THB', timeline: '1 week', useCustomHierarchy: false, customApprovers: [],
-      newFileIds: [...newFileIds], deletedFileIds: [],
+      newFileIds: [...newFileIds], deletedFileIds,
     })
-    if (scenario === 'unknown upload') {
-      await assert.rejects(result, /One or more new attachments are invalid or no longer available/)
+    if (error) {
+      await assert.rejects(result, error)
     } else {
       assert.equal((await result).success, true)
     }
