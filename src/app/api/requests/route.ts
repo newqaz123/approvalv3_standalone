@@ -18,7 +18,9 @@ export async function GET(request: NextRequest) {
       wrStatus: (searchParams.get('wrStatus') as GetRequestsFilters['wrStatus']) || undefined,
     }
 
-    const requests = await getMyRequests(filters)
+    const requests = searchParams.get('projection') === 'summary'
+      ? await getMyRequests(filters, 'summary')
+      : await getMyRequests(filters)
     return NextResponse.json(requests)
   } catch (error) {
     console.error('Error fetching requests:', error)

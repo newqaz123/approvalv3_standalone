@@ -22,22 +22,9 @@ import { Check, Search } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { useTranslations } from '@/lib/i18n/client'
+import type { RequestSummaryRow } from '@/server-actions/requests'
 
-interface Request {
-  id: string
-  title: string
-  status: string
-  department: {
-    name: string | null
-  } | null
-  requester: {
-    name: string | null
-    email: string | null
-  } | null
-  createdAt: string
-}
-
-function RequestSummary({ request, showStatus = false }: { request: Request; showStatus?: boolean }) {
+function RequestSummary({ request, showStatus = false }: { request: RequestSummaryRow; showStatus?: boolean }) {
   return (
     <span className="min-w-0 text-left font-normal [overflow-wrap:anywhere]">
       <span className="block font-medium">{request.title}</span>
@@ -52,8 +39,8 @@ function RequestSummary({ request, showStatus = false }: { request: Request; sho
 
 export function RequestExportCard() {
   const t = useTranslations()
-  const [selectedRequest, setSelectedRequest] = useState<Request | null>(null)
-  const [requests, setRequests] = useState<Request[]>([])
+  const [selectedRequest, setSelectedRequest] = useState<RequestSummaryRow | null>(null)
+  const [requests, setRequests] = useState<RequestSummaryRow[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [open, setOpen] = useState(false)
@@ -71,7 +58,7 @@ export function RequestExportCard() {
     async function fetchRequests() {
       try {
         setIsLoading(true)
-        const response = await fetch(`/api/requests?search=${encodeURIComponent(searchQuery)}&take=20`, { signal })
+        const response = await fetch(`/api/requests?search=${encodeURIComponent(searchQuery)}&projection=summary`, { signal })
         if (!response.ok) throw new Error('Failed to fetch requests')
         const data = await response.json()
         if (!signal.aborted) setRequests(data || [])
@@ -87,7 +74,7 @@ export function RequestExportCard() {
     return () => controller.abort()
   }, [searchQuery, t])
 
-  const handleSelectRequest = (request: Request) => {
+  const handleSelectRequest = (request: RequestSummaryRow) => {
     setSelectedRequest(request)
     setOpen(false)
     setSearchQuery("")
