@@ -958,23 +958,34 @@ export async function getMyActionItems() {
     },
   })
 
-  // Check if each approval is actually actionable (no pending approvals before it)
+  // Any approver can block a step. Compare each row in candidate order so a
+  // later actionable row for the same parent cannot promote a blocked row.
+  function firstPendingOrders<T extends { order: number }>(rows: T[], parentId: (row: T) => string) {
+    const first = new Map<string, number>()
+    for (const row of rows) {
+      const id = parentId(row)
+      const current = first.get(id)
+      if (current === undefined || row.order < current) first.set(id, row.order)
+    }
+    return first
+  }
+
+  const requestIds = [...new Set(pendingApprovals.map((row) => row.requestId))]
+  const requestOrders = requestIds.length === 0 ? [] : await prisma.request_approvals.findMany({
+    where: {
+      requestId: { in: requestIds },
+      status: 'pending',
+      OR: [...CURRENT_INSTANCE_ROW_FILTER],
+    },
+    select: { requestId: true, order: true },
+  })
+  const firstRequestOrder = firstPendingOrders(requestOrders, (row) => row.requestId)
   const actionableRequests = []
   const seenRequestIds = new Set<string>()
 
   for (const approval of pendingApprovals) {
-    // Check if there are any pending approvals with lower order
-    const blockingApprovals = await prisma.request_approvals.count({
-      where: {
-        requestId: approval.requestId,
-        order: { lt: approval.order },
-        status: 'pending',
-        OR: [...CURRENT_INSTANCE_ROW_FILTER],
-      },
-    })
-
-    // Only include if no blocking approvals
-    if (blockingApprovals === 0) {
+    const first = firstRequestOrder.get(approval.requestId)
+    if (first === undefined || approval.order <= first) {
       if (!seenRequestIds.has(approval.request.id)) {
         seenRequestIds.add(approval.request.id)
         actionableRequests.push({
@@ -1041,20 +1052,20 @@ export async function getMyActionItems() {
     },
   })
 
-  // Check actionability for solution approvals
-  for (const approval of pendingSolutionApprovals) {
-    // Check if there are any pending approvals with lower order
-    const blockingSolutionApprovals = await prisma.solution_approvals.count({
-      where: {
-        solutionId: approval.solutionId,
-        order: { lt: approval.order },
-        status: 'pending',
-        OR: [...CURRENT_INSTANCE_ROW_FILTER],
-      },
-    })
+  const solutionIds = [...new Set(pendingSolutionApprovals.map((row) => row.solutionId))]
+  const solutionOrders = solutionIds.length === 0 ? [] : await prisma.solution_approvals.findMany({
+    where: {
+      solutionId: { in: solutionIds },
+      status: 'pending',
+      OR: [...CURRENT_INSTANCE_ROW_FILTER],
+    },
+    select: { solutionId: true, order: true },
+  })
+  const firstSolutionOrder = firstPendingOrders(solutionOrders, (row) => row.solutionId)
 
-    // Only include if no blocking approvals
-    if (blockingSolutionApprovals === 0) {
+  for (const approval of pendingSolutionApprovals) {
+    const first = firstSolutionOrder.get(approval.solutionId)
+    if (first === undefined || approval.order <= first) {
       const request = approval.solution.request
 
       // Deduplicate by request ID
