@@ -5,9 +5,10 @@ import * as current from '@/lib/approval-engine/current-instance'
 import { createFixtureCompiler } from './fixture-script'
 
 const script = createFixtureCompiler()('src/server-actions/requests.ts')
-const request = (id: string, time = 1) => ({
+const request = (id: string, time = 1, unit: string | null = 'Unit') => ({
   id, title: id, status: 'ImprovementRequest', createdAt: new Date(time), updatedAt: new Date(5),
-  requesterId: 'owner', requester: { id: 'owner', name: 'Owner' }, organizationUnit: { name: 'Unit' },
+  requesterId: 'owner', requester: { id: 'owner', name: 'Owner' },
+  organizationUnit: unit === null ? null : { name: unit },
   _count: { fileAttachments: 2 },
 })
 type Queue = {
@@ -15,6 +16,14 @@ type Queue = {
   pending: [parentId: string, order: number, instanceId?: string | null][]
 }
 const empty: Queue = { mine: [], pending: [] }
+const summary = {
+  select: {
+    id: true, title: true, status: true, createdAt: true, updatedAt: true, requesterId: true,
+    organizationUnit: { select: { name: true } },
+    requester: { select: { id: true, name: true } },
+    _count: { select: { fileAttachments: true } },
+  },
+}
 
 async function run(requests: Queue, solutions: Queue) {
   const reads = { requestId: 0, solutionId: 0 }
@@ -24,10 +33,17 @@ async function run(requests: Queue, solutions: Queue) {
         reads[key]++
         if (!(key in query.where)) {
           const request = { isDeleted: false, isArchived: false }
-          assert.deepEqual(structuredClone(query.where), {
-            OR: [{ requiredApproverId: 'me' }, current.snapshotGroupActionWhere('me')],
-            status: 'pending', AND: [{ OR: current.CURRENT_INSTANCE_ROW_FILTER }],
-            ...(key === 'requestId' ? { request } : { solution: { request } }),
+          const byDate = { createdAt: 'desc' }
+          assert.deepEqual(structuredClone(query), {
+            where: {
+              OR: [{ requiredApproverId: 'me' }, current.snapshotGroupActionWhere('me')],
+              status: 'pending', AND: [{ OR: current.CURRENT_INSTANCE_ROW_FILTER }],
+              ...(key === 'requestId' ? { request } : { solution: { request } }),
+            },
+            select: key === 'requestId'
+              ? { requestId: true, order: true, request: summary }
+              : { solutionId: true, order: true, solution: { select: { request: summary } } },
+            orderBy: key === 'requestId' ? { request: byDate } : { solution: { request: byDate } },
           })
           return mine.map(([id, order, doc]) => key === 'requestId'
             ? { requestId: id, order, request: doc }
@@ -85,4 +101,19 @@ it('skips empty queues and allows a candidate with no remaining pending rows', a
     pending: [['waiting', 3], ['waiting', 1, null]],
   })
   assert.deepEqual(items.map((row) => row.id), ['no-blockers'])
+})
+
+it('keeps both request summaries intact with missing units and zero attachments', async () => {
+  const direct = { ...request('r1', 1, null), title: 'Pump', _count: { fileAttachments: 0 } }
+  const viaSolution = {
+    ...request('r2', 2, 'Operations'), title: 'Valve', status: 'SentToEngineer',
+    requesterId: 'other', requester: { id: 'other', name: 'Other' },
+  }
+  const items = await run(
+    { mine: [['r1', 1, direct]], pending: [['r1', 1]] },
+    { mine: [['s1', 2, viaSolution]], pending: [['s1', 2]] },
+  )
+  assert.deepEqual(items, [viaSolution, direct].map(({ organizationUnit, ...doc }) => ({
+    ...doc, department: organizationUnit,
+  })))
 })
