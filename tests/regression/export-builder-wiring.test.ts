@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { createFixtureCompiler } from "./fixture-script";
 import * as currentInstance from "../../src/lib/approval-engine/current-instance";
 import * as pdfFilename from "../../src/lib/pdf-filename";
+import type { RequestPDFData } from "../../src/lib/pdf";
+import type { ConvertAttachmentToPdfInput, ExportableAttachment } from "../../src/lib/pdf-package";
 
 describe("completed approval export builder wiring", () => {
 	it("renders the package builder in the completed final modal", () => {
@@ -164,6 +166,57 @@ it("still blocks incomplete requests even with no outstanding approvals", async 
   assert.match(result.error!, /request is completed/);
 });
 
+it("loads only request file uploaders while keeping report, package and backup attachments", async t => {
+  const createdAt = new Date("2026-01-02T00:00:00Z");
+  const attachment = (id: string) => ({
+    id, fileName: id + ".pdf", filePath: "uploads/" + id + ".pdf", fileType: "application/pdf",
+  });
+  const file = (id: string) => ({ ...attachment(id), createdAt, fileSize: 123 });
+  const uploadedBy = { id: "author", name: "Author" };
+  const requestFiles = [{ ...file("scope"), uploadedBy }];
+  const solutionFiles = [file("plan"), file("cost")];
+  const reports = loadReportsModule({
+    requireAdmin: async () => "admin", canView: true,
+    request: {
+      status: "Completed", fileAttachments: requestFiles,
+      solutions: [{ id: "s1", submittedBy: { name: "Engineer" }, createdAt, approvals: [], fileAttachments: solutionFiles }],
+      activities: ["manually_completed", "created"].map(action => ({ action, user: uploadedBy, createdAt })),
+    },
+  });
+  const checkReport = () => {
+    const data: RequestPDFData = structuredClone(reports.state.pdfData);
+    assert.deepEqual(data.fileAttachments.map(f => [f.fileName, f.uploadedBy]), [["scope.pdf", "Author"]]);
+    assert.deepEqual(data.solution?.fileAttachments.map(f => f.fileName), ["plan.pdf", "cost.pdf"]);
+    assert.deepEqual(data.activities.map(a => a.action), ["manually_completed", "created"]);
+    reports.state.pdfData = null;
+  };
+  const pdf = await reports.exportRequestAsPDF("pd2-r1");
+  assert.equal(pdf.success, true, pdf.error);
+  checkReport();
+  const packet = await reports.exportRequestPackageAsPDF("pd2-r1", [
+    { type: "solution-attachment", attachmentId: "cost" }, { type: "approval-report" },
+    { type: "request-attachment", attachmentId: "scope" }, { type: "solution-attachment", attachmentId: "plan" },
+  ]);
+  assert.equal(packet.success, true, packet.error);
+  assert.deepEqual(reports.state.converted, ["cost", "scope", "plan"].map(attachment));
+  checkReport();
+  await reports.generateAdminBackupPdf("pd2-r1", "admin");
+  checkReport();
+
+  const { fileAttachments, solutions, activities } = reports.state.include;
+  const solutionQuery = solutions.include.fileAttachments;
+  const uploaderCount = (fileAttachments.include?.uploadedBy ? requestFiles.length : 0)
+    + (solutionQuery.include?.uploadedBy ? solutionFiles.length : 0);
+  t.diagnostic(`Requested uploader objects for 1 request file and 2 solution files: ${uploaderCount}`);
+  assert.deepEqual(fileAttachments, {
+    include: { uploadedBy: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" },
+  });
+  assert.equal(solutions.take, 1);
+  assert.deepEqual(solutions.orderBy, { createdAt: "desc" });
+  assert.deepEqual(solutionQuery, { orderBy: { createdAt: "asc" } });
+  assert.deepEqual(activities, { include: { user: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" } });
+});
+
 for (const phase of ["initial", "solution", "final"]) {
   it(`maps real department and position names for ${phase} approvals`, async () => {
     const person = (name: string, department?: string) => ({
@@ -253,7 +306,7 @@ type ReportsHarness = {
   exportRequestAsPDF: (id: string) => Promise<{ success: boolean; error?: string }>;
   exportRequestPackageAsPDF: (id: string, items: unknown[]) => Promise<{ success: boolean; error?: string }>;
 	generateAdminBackupPdf: (requestId: string, adminId: string) => Promise<Buffer>;
-	state: { pdfGenerated: boolean; exportUserIds: string[]; pdfData: any };
+	state: { pdfGenerated: boolean; exportUserIds: string[]; pdfData: any; include: any; converted: ExportableAttachment[] };
 };
 
 const compile = createFixtureCompiler();
@@ -263,7 +316,7 @@ function loadReportsModule(options: {
   canView?: boolean;
   request?: Record<string, unknown>;
 }): ReportsHarness {
-	const state = { pdfGenerated: false, exportUserIds: [] as string[], pdfData: null as any };
+	const state: ReportsHarness["state"] = { pdfGenerated: false, exportUserIds: [], pdfData: null, include: null, converted: [] };
 	const exportableRequest = {
 		id: "pd2-r1",
 		title: "PD2 request",
@@ -303,7 +356,10 @@ function loadReportsModule(options: {
 					},
 				},
 				requests: {
-					findFirst: async () => exportableRequest,
+					findFirst: async ({ include }: any) => {
+						state.include = structuredClone(include);
+						return exportableRequest;
+					},
 				},
 			},
 		},
@@ -315,7 +371,10 @@ function loadReportsModule(options: {
 			},
 		},
 		"@/lib/pdf-package": {
-			convertAttachmentToPdf: async () => Buffer.from(""),
+			convertAttachmentToPdf: async ({ attachment }: ConvertAttachmentToPdfInput) => {
+				state.converted.push({ ...attachment });
+				return Buffer.from("");
+			},
 			mergePdfBuffers: async () => Buffer.from(""),
 			validateExportPackageRequestItems: () => [],
 		},
