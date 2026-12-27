@@ -1617,13 +1617,15 @@ export async function resubmitSolution(input: ResubmitSolutionActionInput) {
     // draft on this request with a physically present file. Request-scope rows
     // (request-drafts/...) and reserved/uploading solution drafts fail closed
     // here, and the throw rolls the whole resubmission back before any write.
-    await assertAdoptableSolutionDrafts(
-      tx,
-      validated.newFileIds,
-      validated.requestId,
-      user.id,
-      RESUBMIT_ATTACHMENT_ADOPTION_ERROR,
-    )
+    if (validated.newFileIds.length > 0) {
+      await assertAdoptableSolutionDrafts(
+        tx,
+        validated.newFileIds,
+        validated.requestId,
+        user.id,
+        RESUBMIT_ATTACHMENT_ADOPTION_ERROR,
+      )
+    }
 
     // Query deletable rows scoped to the current solution. An exact count match
     // means every deletedFileId resolved to one attachment actually owned by
