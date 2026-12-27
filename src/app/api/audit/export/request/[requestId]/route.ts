@@ -5,6 +5,13 @@ import { AUDIT_SNAPSHOT_SELECT, generateCSVExport, generateJSONExport } from '@/
 import prisma from '@/lib/prisma'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
 
+function noActivitiesResponse() {
+  return NextResponse.json(
+    { error: 'Request not found or has no activities' },
+    { status: 404 }
+  )
+}
+
 /**
  * Export audit trail for a single request
  *
@@ -42,17 +49,10 @@ export async function GET(
       )
     }
 
-    // Get audit trail activities for request
-    const activities = await getAuditTrailForRequest(requestId)
-
-    if (activities.length === 0) {
-      return NextResponse.json(
-        { error: 'Request not found or has no activities' },
-        { status: 404 }
-      )
-    }
-
     if (format === 'json') {
+      const activity = await getAuditTrailForRequest(requestId, 'existence')
+      if (!activity) return noActivitiesResponse()
+
       const requestSnapshot = await prisma.requests.findUnique({
         where: { id: requestId },
         select: AUDIT_SNAPSHOT_SELECT,
@@ -91,6 +91,9 @@ export async function GET(
     }
 
     // For CSV export, use activities from audit query API
+    const activities = await getAuditTrailForRequest(requestId)
+    if (activities.length === 0) return noActivitiesResponse()
+
     const csvData = generateCSVExport(activities)
 
     // Return CSV with download headers

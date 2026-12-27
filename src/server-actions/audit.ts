@@ -13,24 +13,29 @@ export interface AuditQueryOptions {
 }
 
 /**
- * Get audit trail for a specific request
- * Returns all RequestActivity records for the request with related user and request data
- *
- * @param requestId - ID of the request to query
- * @returns Array of activity records ordered by createdAt DESC (newest first)
- * @throws Error if not authenticated or not admin
+ * Return the full audit trail newest first, or just one activity ID when
+ * checking for history before loading the JSON snapshot.
  */
-export async function getAuditTrailForRequest(requestId: string) {
+export function getAuditTrailForRequest(requestId: string, projection: 'existence'): Promise<{ id: string } | null>
+export function getAuditTrailForRequest(requestId: string): ReturnType<typeof listRequestActivities>
+export async function getAuditTrailForRequest(requestId: string, projection?: 'existence') {
   // Privileged admin audit: ordinary request visibility and list exclusions are not applied.
   const adminUserId = await requireAdmin()
   if (!adminUserId) {
     throw new Error('Unauthorized - Admin access required')
   }
 
-  const activities = await prisma.request_activities.findMany({
-    where: {
-      requestId: requestId,
-    },
+  const where = { requestId }
+  if (projection === 'existence') {
+    return prisma.request_activities.findFirst({ where, select: { id: true } })
+  }
+
+  return listRequestActivities(where)
+}
+
+async function listRequestActivities(where: { requestId: string }) {
+  return prisma.request_activities.findMany({
+    where,
     include: {
       user: {
         select: {
@@ -52,8 +57,6 @@ export async function getAuditTrailForRequest(requestId: string) {
       createdAt: 'desc',
     },
   })
-
-  return activities
 }
 
 /**
