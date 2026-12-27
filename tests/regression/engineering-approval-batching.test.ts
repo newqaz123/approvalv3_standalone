@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { CURRENT_INSTANCE_ROW_FILTER, isCurrentInstanceApproval } from '@/lib/approval-engine/current-instance'
 import { isAwaitingReworkAfterRejection } from '@/lib/request-rejection-state'
@@ -10,6 +11,26 @@ const action = createFixtureCompiler()('src/server-actions/requests.ts')
 const userId = 'engineer'
 const request = { id: 'shared', title: 'Pump', status: 'DesignCostEstimationApproval', createdAt: new Date(0) }
 const details = { currency: 'THB', submittedAt: new Date(1), submittedBy: { name: 'Pat' } }
+
+// The former include returned all solution scalars alongside these two relations.
+const fullSolution = (id: string) => ({
+  id, requestId: request.id, title: 'Replace pump', description: 'x'.repeat(4096),
+  costEstimate: new Prisma.Decimal('10.50'), timeline: null, conceptDesign: null, submittedById: 'pat',
+  createdAt: new Date(0), updatedAt: new Date(1), request, ...details,
+})
+const solutionSelect = {
+  id: true, costEstimate: true, currency: true, submittedAt: true,
+  request: { select: { id: true, title: true, status: true, createdAt: true } },
+  submittedBy: { select: { name: true } },
+} as const
+
+type Select = { [field: string]: true | { select: Select } }
+function project(row: Record<string, unknown>, select: Select): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(select).map(([key, spec]) => [
+    key, spec === true ? row[key] : project(row[key] as Record<string, unknown>, spec.select),
+  ]))
+}
+
 const row = (solutionId: string, id: string, order: number, requiredApproverId: string | null, candidateGroupId: string | null = null) => ({
   solutionId, id, order, requiredApproverId, candidateGroupId, status: 'pending',
   routingMode: candidateGroupId === null ? 'CUSTOM_PERSON' : 'SNAPSHOT_GROUP',
@@ -62,10 +83,13 @@ async function run(ids: string[], requests: typeof awaitingSolution = [], ...arg
       },
     },
     solutions: {
-      findMany({ where }: { where: unknown }) {
+      findMany(query: { where: unknown, select: Select }) {
         calls.solutions++
-        assert.deepEqual(structuredClone(where), { request: { AND: [visibility, { status: request.status }] } })
-        return ids.map(id => ({ id, request, ...details, costEstimate: '10.50' }))
+        assert.deepEqual(structuredClone(query), {
+          where: { request: { AND: [visibility, { status: request.status }] } },
+          select: solutionSelect,
+        })
+        return ids.map(id => project(fullSolution(id), query.select))
       },
     },
     solution_approvals: {
@@ -114,7 +138,7 @@ async function run(ids: string[], requests: typeof awaitingSolution = [], ...arg
   return { result, calls }
 }
 
-test('Engineering preserves solution order and picks the first eligible tied minimum per solution', async () => {
+test('Engineering preserves solution order and picks the first eligible tied minimum per solution', async t => {
   const { result, calls } = await run(solutionIds)
   const expected = (id: string, approvalId: string, order: number, requiredApproverId: string | null, isCustomChain: boolean) => ({
     request, solution: { id, ...details, costEstimate: 10.5 },
@@ -127,6 +151,12 @@ test('Engineering preserves solution order and picks the first eligible tied min
   ] })
   // The same fixture previously made 6 pending reads, 12 blocker counts and 5 membership reads.
   assert.deepEqual(calls, { requests: 1, mappings: 0, solutions: 1, pending: 1, blockers: 0, membership: 1 })
+
+  const full = solutionIds.map(fullSolution)
+  const selected = full.map(solution => project(solution, solutionSelect))
+  const bytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data))
+  assert.ok(bytes(selected) < bytes(full))
+  t.diagnostic(`Serialized solution fixture bytes (six rows): ${bytes(full)} -> ${bytes(selected)}`)
 })
 
 test('Engineering dashboard skips the solution queue read and mapping while preserving all ordered approvals', async () => {
