@@ -47,13 +47,15 @@ export function runChild(
   return new Promise((resolve, reject) => {
     let child: ChildProcess | null = null
     let settled = false
+    let flushing = false
+    let logError: Error | undefined
     let timer: NodeJS.Timeout | undefined
-    let stream: ReturnType<typeof createWriteStream> | null = null
+    let stream: ReturnType<typeof createWriteStream>
     const settle = (run: () => void): void => {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
-      if (stream && !stream.destroyed) stream.end()
+      if (stream && !stream.destroyed && !stream.writableEnded) stream.end()
       run()
     }
     try {
@@ -66,7 +68,9 @@ export function runChild(
     // and orphan running children — record it and keep the promise bounded.
     stream.on('error', (error: Error) => {
       logToStderr(`log stream for ${path.basename(command)} failed: ${error.message}`)
+      logError = error
       stream?.destroy()
+      if (flushing) settle(() => reject(error))
     })
     try {
       child = spawn(command, args, { cwd, env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] as const })
@@ -78,10 +82,25 @@ export function runChild(
     child.stderr?.on('data', (chunk) => { if (stream && !stream.destroyed) stream.write(chunk) })
     child.on('error', (error) => settle(() => reject(error)))
     child.on('close', (code) => {
-      if (code === 0) settle(() => resolve(0))
-      else settle(() => reject(new Error(`${command} ${args.join(' ')} exited ${code ?? 'by signal'} (log: ${logFile})`)))
+      if (settled) return
+      if (code !== 0) {
+        settle(() => reject(new Error(`${command} ${args.join(' ')} exited ${code ?? 'by signal'} (log: ${logFile})`)))
+        return
+      }
+      if (logError) return settle(() => reject(logError))
+
+      // Callers read the listing immediately on success. Keep the same deadline
+      // until the last buffered write has reached the file.
+      flushing = true
+      stream.once('finish', () => settle(() => resolve(0)))
+      stream.end()
     })
     timer = setTimeout(() => {
+      if (flushing) {
+        stream?.destroy()
+        settle(() => reject(new Error(`TIMEOUT: ${command} did not finish writing ${logFile} within ${timeoutMs}ms`)))
+        return
+      }
       child?.kill('SIGKILL')
       settle(() => reject(new Error(`TIMEOUT: ${command} ${args.join(' ')} did not finish within ${timeoutMs}ms (killed; log: ${logFile})`)))
     }, timeoutMs)
