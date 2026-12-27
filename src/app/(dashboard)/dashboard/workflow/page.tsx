@@ -16,6 +16,7 @@ export default async function WorkflowPage() {
       where: { userId: session.user.id, isActive: true },
       select: { unitId: true },
     })
+    if (assignment === null) return []
 
     const units = await prisma.organization_units.findMany({
       select: {
@@ -29,7 +30,7 @@ export default async function WorkflowPage() {
       },
     }) as OrganizationUnitNode[]
 
-    return assignment ? unitPathNames(units, assignment.unitId) : []
+    return unitPathNames(units, assignment.unitId)
   })().catch((error) => {
     console.error('Failed to load approval workflow:', error)
     return null
