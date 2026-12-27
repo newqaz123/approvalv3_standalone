@@ -38,7 +38,7 @@ export default async function EngineeringDashboardPage() {
 	}
 
 	// Fetch needs action data (actor derived from the session)
-	const needsActionData = await getRequestsNeedingEngineeringAction();
+	const needsActionData = await getRequestsNeedingEngineeringAction("approvalsOnly");
 
 	// Fetch engineering users for Person in Charge selector
 	const engineeringUsers = await getEngineeringUsers();

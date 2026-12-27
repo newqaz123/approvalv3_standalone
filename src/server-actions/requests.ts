@@ -1687,11 +1687,11 @@ export interface NeedsActionResult {
 
 /**
  * Get requests that need the current engineering user's action
- * Returns two categories:
+ * Returns both categories by default. 'approvalsOnly' skips the first and leaves it empty.
  * 1. Requests needing solution submission (SentToEngineer status)
  * 2. Solutions needing user's approval (DesignCostEstimationApproval status)
  */
-export async function getRequestsNeedingEngineeringAction(): Promise<NeedsActionResult> {
+export async function getRequestsNeedingEngineeringAction(mode?: 'approvalsOnly'): Promise<NeedsActionResult> {
   // Identity comes from the session, never from a client-supplied id (IDOR).
   // Eligibility is the unit "Can work on solutions" flag, not the user role.
   const { user: authUser } = (await auth()) ?? {}
@@ -1707,7 +1707,7 @@ export async function getRequestsNeedingEngineeringAction(): Promise<NeedsAction
 
   // Category 1: Requests needing solution submission
   // Status = SentToEngineer, no solution submitted yet
-  const needsSolution = await prisma.requests.findMany({
+  const needsSolution = mode === 'approvalsOnly' ? null : await prisma.requests.findMany({
     where: {
       AND: [visibilityWhere, { status: 'SentToEngineer' }],
     },
@@ -1769,7 +1769,7 @@ export async function getRequestsNeedingEngineeringAction(): Promise<NeedsAction
   // is marked rejected only while the current solution or final attempt is
   // rejected and waiting for a resubmission.
   const needsSolutionFiltered = needsSolution
-    .map(request => ({
+    ?.map(request => ({
       request: {
         id: request.id,
         title: request.title,
@@ -1784,7 +1784,7 @@ export async function getRequestsNeedingEngineeringAction(): Promise<NeedsAction
         }),
       },
       assignedEngineers: request.engineerAssignments.map(ea => ea.engineer),
-    }))
+    })) ?? []
 
   // Category 2: Solutions needing user's approval
   const needsApproval = await prisma.solutions.findMany({

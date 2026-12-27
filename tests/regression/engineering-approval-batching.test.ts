@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { z } from 'zod'
 import { CURRENT_INSTANCE_ROW_FILTER, isCurrentInstanceApproval } from '@/lib/approval-engine/current-instance'
-import type { NeedsActionResult } from '@/server-actions/requests'
+import { isAwaitingReworkAfterRejection } from '@/lib/request-rejection-state'
+import type { getRequestsNeedingEngineeringAction } from '@/server-actions/requests'
 import { createFixtureCompiler } from './fixture-script'
 
 const action = createFixtureCompiler()('src/server-actions/requests.ts')
@@ -38,14 +39,31 @@ const members = [
   { candidateGroupId: 'later', userId },
 ]
 
-async function run(ids: string[]) {
-  const calls = { pending: 0, blockers: 0, membership: 0 }
+const solutionIds = ['tied', 'blocked', 'legacy', 'missing', 'direct', 'history']
+const engineer = { id: userId, name: 'Kim', email: 'kim@example.com' }
+const awaitingSolution = Array.from({ length: 200 }, (_, i) => ({
+  id: `request-${i}`, title: 'Motor', status: 'SentToEngineer', createdAt: new Date(i),
+  organizationUnit: { id: 'ops', name: 'Operations' }, requester: { id: 'pat', name: 'Pat', email: 'pat@example.com' },
+  engineerAssignments: [{ engineer }], approvals: [],
+  solutions: i === 0 ? [{ approvals: [{ status: 'rejected', instanceId: null }] }] : [],
+}))
+
+async function run(ids: string[], requests: typeof awaitingSolution = [], ...args: Parameters<typeof getRequestsNeedingEngineeringAction>) {
+  const calls = { requests: 0, mappings: 0, solutions: 0, pending: 0, blockers: 0, membership: 0 }
   const visibility = { isArchived: false, isDeleted: false }
   const pending = rows.filter(r => r.status === 'pending' && isCurrentInstanceApproval(r))
   const prisma = {
-    requests: { findMany: () => [] },
+    requests: {
+      findMany({ where, orderBy }: { where: unknown, orderBy: unknown }) {
+        calls.requests++
+        assert.deepEqual(structuredClone(where), { AND: [visibility, { status: 'SentToEngineer' }] })
+        assert.deepEqual(structuredClone(orderBy), { createdAt: 'asc' })
+        return requests
+      },
+    },
     solutions: {
       findMany({ where }: { where: unknown }) {
+        calls.solutions++
         assert.deepEqual(structuredClone(where), { request: { AND: [visibility, { status: request.status }] } })
         return ids.map(id => ({ id, request, ...details, costEstimate: '10.50' }))
       },
@@ -74,18 +92,30 @@ async function run(ids: string[]) {
     zod: { z },
     '@/lib/prisma': { default: prisma },
     '@/lib/auth-config': { auth: () => ({ user: { id: userId } }) },
-    '@/lib/solution-work-actor': { createSolutionWorkActorDb() {}, isActorSolutionWorker: () => true },
-    '@/lib/request-visibility/scope': { createRequestVisibilityDb() {}, buildRequestVisibilityWhere: () => visibility },
+    '@/lib/solution-work-actor': { createSolutionWorkActorDb() {}, isActorSolutionWorker: (_db: unknown, id: string) => id === userId },
+    '@/lib/request-visibility/scope': {
+      createRequestVisibilityDb() {},
+      buildRequestVisibilityWhere(_db: unknown, options: unknown) {
+        assert.deepEqual(structuredClone(options), { userId, includeArchived: false })
+        return visibility
+      },
+    },
+    '@/lib/request-rejection-state': {
+      isAwaitingReworkAfterRejection(input: Parameters<typeof isAwaitingReworkAfterRejection>[0]) {
+        calls.mappings++
+        return isAwaitingReworkAfterRejection(input)
+      },
+    },
     '@/lib/approval-engine/current-instance': { CURRENT_INSTANCE_ROW_FILTER },
   }
-  const actions = {} as { getRequestsNeedingEngineeringAction(): Promise<NeedsActionResult> }
+  const actions = {} as typeof import('@/server-actions/requests')
   action.runInNewContext({ exports: actions, require: (name: string) => dependencies[name] ?? {} })
-  const result = structuredClone(await actions.getRequestsNeedingEngineeringAction())
+  const result = structuredClone(await actions.getRequestsNeedingEngineeringAction(...args))
   return { result, calls }
 }
 
 test('Engineering preserves solution order and picks the first eligible tied minimum per solution', async () => {
-  const { result, calls } = await run(['tied', 'blocked', 'legacy', 'missing', 'direct', 'history'])
+  const { result, calls } = await run(solutionIds)
   const expected = (id: string, approvalId: string, order: number, requiredApproverId: string | null, isCustomChain: boolean) => ({
     request, solution: { id, ...details, costEstimate: 10.5 },
     approval: { id: approvalId, status: 'pending', order, requiredLevel: order, requiredApproverId, isCustomChain },
@@ -96,15 +126,44 @@ test('Engineering preserves solution order and picks the first eligible tied min
     expected('direct', 'assigned', 2, userId, false),
   ] })
   // The same fixture previously made 6 pending reads, 12 blocker counts and 5 membership reads.
-  assert.deepEqual(calls, { pending: 1, blockers: 0, membership: 1 })
+  assert.deepEqual(calls, { requests: 1, mappings: 0, solutions: 1, pending: 1, blockers: 0, membership: 1 })
+})
+
+test('Engineering dashboard skips the solution queue read and mapping while preserving all ordered approvals', async () => {
+  const full = await run(solutionIds, awaitingSolution)
+  assert.deepEqual(full.calls, { requests: 1, mappings: 200, solutions: 1, pending: 1, blockers: 0, membership: 1 })
+  assert.equal(full.result.needsSolution.length, 200)
+  assert.deepEqual(full.result.needsSolution[0], {
+    request: {
+      id: 'request-0', title: 'Motor', status: 'SentToEngineer', createdAt: new Date(0),
+      department: awaitingSolution[0].organizationUnit, requester: awaitingSolution[0].requester, hasRejection: true,
+    },
+    assignedEngineers: [engineer],
+  })
+  assert.equal(full.result.needsSolution[1].request.hasRejection, false)
+  assert.equal(full.result.needsApproval.length, 3)
+
+  const dashboard = await run(solutionIds, awaitingSolution, 'approvalsOnly')
+  assert.deepEqual(dashboard.calls, { requests: 0, mappings: 0, solutions: 1, pending: 1, blockers: 0, membership: 1 })
+  assert.deepEqual(dashboard.result, { needsSolution: [], needsApproval: full.result.needsApproval })
+})
+
+test('unrecognized arguments neither select the dashboard mode nor change the session actor', async () => {
+  const requests = awaitingSolution.slice(0, 1)
+  const full = await run(solutionIds, requests)
+  for (const value of ['other', ['approvalsOnly'], { userId: 'other', mode: 'approvalsOnly' }]) {
+    // @ts-expect-error A client can send values outside the literal argument type.
+    assert.deepEqual(await run(solutionIds, requests, value), full)
+  }
 })
 
 test('Engineering skips reads for empty solution and snapshot group sets', async () => {
+  const base = { requests: 1, mappings: 0, solutions: 1, pending: 0, blockers: 0, membership: 0 }
   assert.deepEqual(await run([]), {
-    result: { needsSolution: [], needsApproval: [] }, calls: { pending: 0, blockers: 0, membership: 0 },
+    result: { needsSolution: [], needsApproval: [] }, calls: base,
   })
-  assert.deepEqual((await run(['legacy'])).calls, { pending: 1, blockers: 0, membership: 0 })
+  assert.deepEqual((await run(['legacy'])).calls, { ...base, pending: 1 })
   assert.deepEqual(await run(['blocked']), {
-    result: { needsSolution: [], needsApproval: [] }, calls: { pending: 1, blockers: 0, membership: 0 },
+    result: { needsSolution: [], needsApproval: [] }, calls: { ...base, pending: 1 },
   })
 })
