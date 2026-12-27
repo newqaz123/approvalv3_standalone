@@ -57,7 +57,7 @@ export function RequestsListWithFilters({
       const response = await fetch('/api/requests?' + buildSearchParams(filtersRef.current), {
         cache: 'no-store',
       })
-      if (response.ok) {
+      if (response.ok && version === fetchVersion.current) {
         const data = await response.json()
         if (version === fetchVersion.current) setRequests(data)
       }
