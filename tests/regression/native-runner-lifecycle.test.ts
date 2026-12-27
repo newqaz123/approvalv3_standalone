@@ -1,6 +1,6 @@
-import { describe, it, before, after } from 'node:test'
+import { describe, it, before, after, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync, WriteStream } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -54,6 +54,63 @@ async function waitForFileContent(file: string, pattern: RegExp, timeoutMs: numb
 }
 
 describe('bounded one-shot child execution (runChild)', () => {
+  // Hold the actual file write until the child has closed and runChild has
+  // called end(). The file may still be opening when the child closes.
+  function holdLogWrite(t: TestContext) {
+    const ending = Promise.withResolvers<WriteStream>()
+    const release = Promise.withResolvers<Error | undefined>()
+    const { _write, end } = WriteStream.prototype
+    t.mock.method(WriteStream.prototype, '_write', function (this: WriteStream, ...args: Parameters<typeof _write>) {
+      void release.promise.then((error) => {
+        if (error) args[2](error)
+        else _write.call(this, ...args)
+      })
+    })
+    t.mock.method(WriteStream.prototype, 'end', function (this: WriteStream) {
+      ending.resolve(this)
+      return Reflect.apply(end, this, [])
+    })
+    return { ending: ending.promise, release: release.resolve }
+  }
+
+  it('makes the complete listing readable at success even with a delayed log write', async (t) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'runner-lifecycle-'))
+    t.after(() => fs.rm(dir, { recursive: true, force: true }))
+    const log = path.join(dir, 'list.log')
+    const line = 'Total: 1 test in 1 file'
+    const { ending, release } = holdLogWrite(t)
+    const result = runChild('/bin/echo', [line], dir, SPAWN_ENV, log, 10_000)
+      .then((code) => ({ code, output: readFileSync(log, 'utf8') }))
+    const stream = await ending
+    assert.equal(stream.bytesWritten, 0)
+    release(undefined)
+    assert.deepEqual(await result, { code: 0, output: `${line}\n` })
+  })
+
+  it('rejects a successful child if its last log write fails', async (t) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'runner-lifecycle-'))
+    t.after(() => fs.rm(dir, { recursive: true, force: true }))
+    const { ending, release } = holdLogWrite(t)
+    const result = runChild('/bin/echo', ['ok'], dir, SPAWN_ENV, path.join(dir, 'log'), 10_000)
+    await ending
+    const failure = new Error('synthetic log write failure')
+    release(failure)
+    await assert.rejects(result, (error) => error === failure)
+  })
+
+  it('keeps the deadline active when the log stalls after a successful exit', async (t) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'runner-lifecycle-'))
+    t.after(() => fs.rm(dir, { recursive: true, force: true }))
+    const { ending, release } = holdLogWrite(t)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const result = runChild('/bin/echo', ['ok'], dir, SPAWN_ENV, path.join(dir, 'log'), 10_000)
+    const stream = await ending
+    t.mock.timers.tick(10_000)
+    await assert.rejects(result, /TIMEOUT/)
+    assert.equal(stream.destroyed, true)
+    release(new Error('late write failure'))
+  })
+
   it('resolves 0 on success and streams output to the log file', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'runner-lifecycle-'))
     try {
