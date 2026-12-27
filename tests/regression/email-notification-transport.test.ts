@@ -2,6 +2,8 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import * as settings from '@/lib/email-settings'
+import { createFixtureCompiler } from './fixture-script'
 import { renderDescriptionHtml } from '@/lib/formatted-text'
 
 describe('notification SMTP transport', () => {
@@ -18,6 +20,38 @@ describe('notification SMTP transport', () => {
 
   it('skips notification mail when resolver is not ready', () => {
     assert.match(source, /needsPasswordReset|disabled|unconfigured/)
+  })
+
+  it('warns only for configuration problems when email is skipped', async t => {
+    const warnings: string[] = []
+    let reads = 0
+    const valid = { enabled: true, host: 'smtp.example.org', port: 587, fromAddress: 'noreply@example.org' }
+    const rows = [
+      ...Array(10).fill({ ...valid, enabled: false }),
+      null, { ...valid, host: '' }, { ...valid, username: 'sender' },
+    ]
+    const prisma = {
+      notifications: { create: ({ data }: { data: unknown }) => data },
+      user: { findUnique: () => ({ email: 'user@example.org' }) },
+      email_settings: { findUnique: () => rows[reads++] },
+    }
+    const modules: Record<string, unknown> = {
+      '@/lib/prisma': { default: prisma },
+      '@/lib/notification-display': { notificationDisplayFields: () => ({}) },
+      '@/lib/email-settings': settings,
+    }
+    const actions = {} as { createNotification(input: object): Promise<{ userId: string }> }
+    createFixtureCompiler()('src/server-actions/notifications.ts').runInNewContext({
+      exports: actions, require: (id: string) => modules[id] ?? {}, process: { env: {} },
+      console: { warn: (message: string) => warnings.push(message), error: assert.fail },
+    })
+    for (let i = 0; i < rows.length; i++) {
+      const notification = await actions.createNotification({ userId: String(i), title: 'Update', message: 'Done', type: 'test' })
+      assert.equal(notification.userId, String(i))
+    }
+    t.diagnostic(`${reads} settings reads, ${warnings.length} warnings`)
+    assert.equal(reads, rows.length)
+    assert.deepEqual(warnings, ['unconfigured', 'invalid', 'needsPasswordReset'].map(reason => `Email notification skipped: ${reason}`))
   })
 
   it('uses the resolved sender and creates one transporter per send', () => {
