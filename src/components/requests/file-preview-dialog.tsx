@@ -74,43 +74,45 @@ export function FilePreviewDialog({
   )
 
   useEffect(() => {
-    let cancelled = false
+    if (
+      !open || !file || !url ||
+      (previewKind !== 'text' && previewKind !== 'docx' && previewKind !== 'xlsx')
+    ) {
+      setLoadState({ status: 'idle' })
+      return
+    }
 
-    async function loadPreviewContent() {
-      if (!open || !file || !url) {
-        setLoadState({ status: 'idle' })
-        return
-      }
-
-      if (previewKind !== 'text' && previewKind !== 'docx' && previewKind !== 'xlsx') {
-        setLoadState({ status: 'idle' })
-        return
-      }
-
+    const controller = new AbortController()
+    const { signal } = controller
+    const loadPreviewContent = async () => {
       setLoadState({ status: 'loading' })
 
       try {
-        const response = await fetch(url)
+        const response = await fetch(url, { signal })
+        if (signal.aborted) return
         if (!response.ok) {
           throw new Error(`Preview request failed with ${response.status}`)
         }
 
         if (previewKind === 'text') {
           const text = await response.text()
-          if (!cancelled) setLoadState({ status: 'text', text })
+          if (!signal.aborted) setLoadState({ status: 'text', text })
           return
         }
 
         const arrayBuffer = await response.arrayBuffer()
+        if (signal.aborted) return
 
         if (previewKind === 'docx') {
           const mammoth = await import('mammoth')
+          if (signal.aborted) return
           const result = await mammoth.extractRawText({ arrayBuffer })
-          if (!cancelled) setLoadState({ status: 'text', text: result.value.trim() })
+          if (!signal.aborted) setLoadState({ status: 'text', text: result.value.trim() })
           return
         }
 
         const XLSX = await import('xlsx')
+        if (signal.aborted) return
         const workbook = XLSX.read(arrayBuffer, { type: 'array' })
         const sheets = workbook.SheetNames.map((name) => {
           const rows = XLSX.utils
@@ -119,18 +121,16 @@ export function FilePreviewDialog({
           return { name, rows }
         })
 
-        if (!cancelled) setLoadState({ status: 'xlsx', sheets })
+        setLoadState({ status: 'xlsx', sheets })
       } catch (error) {
+        if (signal.aborted) return
         console.error('[FilePreviewDialog] Failed to load preview:', error)
-        if (!cancelled) setLoadState({ status: 'error' })
+        setLoadState({ status: 'error' })
       }
     }
 
-    loadPreviewContent()
-
-    return () => {
-      cancelled = true
-    }
+    void loadPreviewContent()
+    return () => controller.abort()
   }, [file, open, previewKind, url])
 
   const fileSizeLabel = file ? formatFileSize(file.fileSize ?? NaN) : null
