@@ -31,6 +31,7 @@ type SnapshotQuery = { where: { id: { in: string[] } }, select: typeof audit.AUD
 function fixture(rows: audit.AuditActivityRecord[], denyAt?: number) {
   const reads: { query: Query, rows: Omit<audit.AuditActivityRecord, 'user'>[] }[] = []
   const snapshots: SnapshotQuery[] = []
+  const followUpReads: string[] = []
   let guards = 0
   function snapshot(id: string): audit.RequestSnapshot {
     return {
@@ -49,10 +50,14 @@ function fixture(rows: audit.AuditActivityRecord[], denyAt?: number) {
       return result
     } },
     requests: { findMany(query: SnapshotQuery) {
+      followUpReads.push('requests')
       snapshots.push(structuredClone(query))
       return query.where.id.in.map(snapshot)
     } },
-    organization_units: { findMany: () => [] },
+    organization_units: { findMany() {
+      followUpReads.push('organization_units')
+      return []
+    } },
   }
   const actions = {} as typeof import('@/server-actions/audit')
   const route = {} as { GET(request: { url: string }): Promise<Response> }
@@ -65,7 +70,7 @@ function fixture(rows: audit.AuditActivityRecord[], denyAt?: number) {
   compile('src/server-actions/audit.ts').runInNewContext({ exports: actions, require })
   compile('src/app/api/audit/export/date-range/route.ts').runInNewContext({ exports: route, require, URL, Response })
   const get = (params = dates + '&format=json') => route.GET({ url: 'https://example.test/?' + params })
-  return { get, actions, reads, snapshots, snapshot, get guards() { return guards } }
+  return { get, actions, reads, followUpReads, snapshots, snapshot, get guards() { return guards } }
 }
 
 function checkDownload(response: Response, format: 'json' | 'csv') {
@@ -92,6 +97,7 @@ test('JSON omits only activity users and caps rows before dropping nulls or dupl
   assert.equal(f.reads.length, 1)
   const [membership] = f.reads
   assert.deepEqual(membership.query, { ...rangeQuery, include: { request: requestInclude } })
+  assert.deepEqual(f.followUpReads, ['requests', 'organization_units'])
   assert.deepEqual(f.snapshots, [{ where: { id: { in: ['r2', 'r1'] } }, select: audit.AUDIT_SNAPSHOT_SELECT }])
   assert.equal('where' in audit.AUDIT_SNAPSHOT_SELECT.activities, false)
   const expected = Buffer.from(audit.generateJSONExport([f.snapshot('r2'), f.snapshot('r1')], []))
@@ -117,7 +123,7 @@ test('default and explicit CSV keep user details, system rows and duplicate requ
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(audit.generateCSVExport(rows)))
     assert.deepEqual(f.reads.map(read => read.query), [{ ...rangeQuery, include: { user: userInclude, request: requestInclude } }])
     assert.equal(f.guards, 2)
-    assert.equal(f.snapshots.length, 0)
+    assert.deepEqual(f.followUpReads, [])
   }
   const f = fixture(rows)
   assert.deepEqual(await f.actions.getAuditTrailForDateRange(start, end), rows)
@@ -125,17 +131,24 @@ test('default and explicit CSV keep user details, system rows and duplicate requ
   assert.deepEqual(await f.actions.getAuditTrailForDateRange(start, end, { skip: 1, take: 1 }), [rows[1]])
 })
 
-test('empty ranges return 404 while system-only JSON is a downloadable empty array', async () => {
+test('empty ranges return 404 without follow-up reads', async () => {
   for (const format of ['json', 'csv']) {
     const f = fixture([])
     assert.equal((await f.get(dates + '&format=' + format)).status, 404)
-    assert.equal(f.snapshots.length, 0)
+    assert.equal(f.guards, 2)
+    assert.equal(f.reads.length, 1)
+    assert.deepEqual(f.followUpReads, [])
   }
+})
+
+test('system-only JSON downloads an empty array without snapshot or unit reads', async () => {
   const f = fixture([activity(1, null)])
   const response = await f.get()
   checkDownload(response, 'json')
-  assert.equal(await response.text(), '[]')
-  assert.deepEqual(f.snapshots[0].where, { id: { in: [] } })
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from('[]'))
+  assert.equal(f.guards, 2)
+  assert.deepEqual(f.reads.map(read => read.query), [{ ...rangeQuery, include: { request: requestInclude } }])
+  assert.deepEqual(f.followUpReads, [])
 })
 
 test('validation and both admin checks precede all activity and snapshot reads', async () => {
@@ -144,13 +157,13 @@ test('validation and both admin checks precede all activity and snapshot reads',
     assert.equal((await f.get(params)).status, 400)
     assert.equal(f.guards, 1)
     assert.equal(f.reads.length, 0)
-    assert.equal(f.snapshots.length, 0)
+    assert.deepEqual(f.followUpReads, [])
   }
   for (const denyAt of [1, 2]) {
     const f = fixture([activity(1, 'r1')], denyAt)
     assert.equal((await f.get()).status, denyAt === 1 ? 403 : 500)
     assert.equal(f.guards, denyAt)
     assert.equal(f.reads.length, 0)
-    assert.equal(f.snapshots.length, 0)
+    assert.deepEqual(f.followUpReads, [])
   }
 })
