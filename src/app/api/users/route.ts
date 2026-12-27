@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth-config'
 import prisma from '@/lib/prisma'
-import { unitPathNames } from '@/lib/unit-labels'
-import type { OrganizationUnitNode } from '@/lib/organization/model'
+import { createUnitPathNamesResolver } from '@/lib/unit-labels'
 
 export async function GET(request: Request) {
   try {
@@ -53,7 +52,7 @@ export async function GET(request: Request) {
         },
       }),
     ])
-    const units = unitRows as OrganizationUnitNode[]
+    const resolveUnitPathNames = createUnitPathNamesResolver(unitRows)
 
     return NextResponse.json(
       users.map((user) => {
@@ -64,7 +63,7 @@ export async function GET(request: Request) {
           email: user.email,
           role: user.role,
           positionName: assignment?.position.name ?? '',
-          unitPathNames: assignment ? unitPathNames(units, assignment.unitId) : [],
+          unitPathNames: assignment ? resolveUnitPathNames(assignment.unitId) : [],
         }
       })
     )

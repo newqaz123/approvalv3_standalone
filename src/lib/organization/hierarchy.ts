@@ -61,33 +61,47 @@ export function assertSingleAcyclicRoot(units: readonly OrganizationUnitNode[]):
 }
 
 /**
+ * Index one set of units on the first lookup. Duplicate ids are checked
+ * globally then, while missing parents and cycles are checked per path.
+ */
+export function createAncestorPathResolver<T>(
+  units: readonly OrganizationUnitNode[],
+  select: (unit: OrganizationUnitNode) => T,
+): (unitId: string) => T[] {
+  let byId: ReadonlyMap<string, OrganizationUnitNode> | undefined
+  return (unitId) => {
+    byId ??= indexById(units)
+    const start: OrganizationUnitNode | undefined = byId.get(unitId)
+    if (start === undefined) {
+      throw new Error(`ancestorUnitIds: unit id "${unitId}" is missing from the given units`)
+    }
+    const path: T[] = []
+    const visited = new Set<string>()
+    let cursor: OrganizationUnitNode | undefined = start
+    while (cursor !== undefined) {
+      if (visited.has(cursor.id)) {
+        throw new Error(`organization unit cycle detected at unit "${cursor.id}"`)
+      }
+      visited.add(cursor.id)
+      path.push(select(cursor))
+      if (cursor.parentId === null) break
+      const parent: OrganizationUnitNode | undefined = byId.get(cursor.parentId)
+      if (parent === undefined) {
+        throw new Error(`organization unit "${cursor.id}" references missing parent unit id "${cursor.parentId}"`)
+      }
+      cursor = parent
+    }
+    return path
+  }
+}
+
+/**
  * Ancestor path INCLUDING the queried unit: [unit, parent, ..., root].
  * Inactive ancestors are traversed, not skipped. Throws on a missing queried
  * id, a missing parent reference, or a cycle on the walked chain.
  */
 export function ancestorUnitIds(units: readonly OrganizationUnitNode[], unitId: string): string[] {
-  const byId = indexById(units)
-  const start: OrganizationUnitNode | undefined = byId.get(unitId)
-  if (start === undefined) {
-    throw new Error(`ancestorUnitIds: unit id "${unitId}" is missing from the given units`)
-  }
-  const path: string[] = []
-  const visited = new Set<string>()
-  let cursor: OrganizationUnitNode | undefined = start
-  while (cursor !== undefined) {
-    if (visited.has(cursor.id)) {
-      throw new Error(`organization unit cycle detected at unit "${cursor.id}"`)
-    }
-    visited.add(cursor.id)
-    path.push(cursor.id)
-    if (cursor.parentId === null) break
-    const parent: OrganizationUnitNode | undefined = byId.get(cursor.parentId)
-    if (parent === undefined) {
-      throw new Error(`organization unit "${cursor.id}" references missing parent unit id "${cursor.parentId}"`)
-    }
-    cursor = parent
-  }
-  return path
+  return createAncestorPathResolver(units, (unit) => unit.id)(unitId)
 }
 
 /**
