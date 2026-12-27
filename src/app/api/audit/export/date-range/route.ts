@@ -5,6 +5,13 @@ import { AUDIT_SNAPSHOT_SELECT, generateCSVExport, generateJSONExport } from '@/
 import prisma from '@/lib/prisma'
 import type { OrganizationUnitNode } from '@/lib/organization/model'
 
+function noActivities() {
+  return NextResponse.json(
+    { error: 'No activities found in the specified date range' },
+    { status: 404 }
+  )
+}
+
 /**
  * Export audit trail for a date range
  *
@@ -71,19 +78,11 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Get audit trail activities for date range
-    const activities = await getAuditTrailForDateRange(startDate, endDate, {
-      take: 10000, // Large limit for exports
-    })
-
-    if (activities.length === 0) {
-      return NextResponse.json(
-        { error: 'No activities found in the specified date range' },
-        { status: 404 }
-      )
-    }
-
+    const options = { take: 10000 }
     if (format === 'json') {
+      const activities = await getAuditTrailForDateRange(startDate, endDate, options, 'json')
+      if (activities.length === 0) return noActivities()
+
       // Get unique request IDs from activities (filter out system activities with null requests)
       const requestIds = [...new Set(activities.map((a) => a.request?.id).filter((id): id is string => id !== undefined))]
 
@@ -122,6 +121,9 @@ export async function GET(request: NextRequest) {
     }
 
     // For CSV export, use activities from audit query API
+    const activities = await getAuditTrailForDateRange(startDate, endDate, options)
+    if (activities.length === 0) return noActivities()
+
     const csvData = generateCSVExport(activities)
 
     // Return CSV with download headers
