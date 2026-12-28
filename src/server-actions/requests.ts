@@ -372,6 +372,22 @@ function buildRequestFilters(
 
 const requestListOrder = { createdAt: 'desc' } as const
 
+// Design displays solution approvals and SentToEngineer checks them for rejection.
+// Keep loading them for unknown statuses and malformed server-action inputs.
+const requestOnlyStatuses = new Set([
+  'ImprovementRequest', 'SendBackToRequester', 'FinalApproval', 'Completed', 'Cancelled',
+])
+
+function canSkipListSolutions(filters?: GetRequestsFilters) {
+  const statuses = filters?.statuses
+  if (statuses !== undefined && !Array.isArray(statuses)) return false
+  if (!statuses?.length) return filters?.status !== undefined && requestOnlyStatuses.has(filters.status)
+  for (const status of statuses) {
+    if (!requestOnlyStatuses.has(status)) return false
+  }
+  return true
+}
+
 export type RequestSummaryRow = Awaited<ReturnType<typeof listRequestSummaries>>[number]
 
 /**
@@ -403,7 +419,7 @@ export async function getMyRequests(filters?: GetRequestsFilters, projection?: '
 
   if (projection === 'summary') return listRequestSummaries(requestWhere)
   if (projection === 'followUp') return listFollowUpRequests(requestWhere)
-  return listRequests(requestWhere)
+  return listRequests(requestWhere, canSkipListSolutions(filters))
 }
 
 async function listRequestSummaries(where: Prisma.requestsWhereInput) {
@@ -426,6 +442,7 @@ async function listRequestSummaries(where: Prisma.requestsWhereInput) {
 function readRequestList<const RequestFields extends object, const ApprovalFields extends object>(
   where: Prisma.requestsWhereInput,
   extra: { request: RequestFields; approval: ApprovalFields },
+  skipSolutions = false,
 ) {
   const query = {
     where,
@@ -516,15 +533,19 @@ function readRequestList<const RequestFields extends object, const ApprovalField
     },
     orderBy: requestListOrder,
   } as const satisfies Prisma.requestsFindManyArgs
+  if (skipSolutions) {
+    const { solutions: _solutions, ...select } = query.select
+    return prisma.requests.findMany({ ...query, select })
+  }
   return prisma.requests.findMany(query)
 }
 
 async function listFollowUpRequests(where: Prisma.requestsWhereInput) {
   const requests = await readRequestList(where, { request: {}, approval: {} })
-  return requests.map(mapListRequest)
+  return requests.map(req => mapListRequest(req))
 }
 
-async function listRequests(where: Prisma.requestsWhereInput) {
+async function listRequests(where: Prisma.requestsWhereInput, skipSolutions: boolean) {
   const requests = await readRequestList(where, {
     request: {
       workRequisitionReceivedAt: true,
@@ -533,7 +554,7 @@ async function listRequests(where: Prisma.requestsWhereInput) {
       _count: { select: { fileAttachments: true } },
     },
     approval: { approver: { select: { name: true } } },
-  })
+  }, skipSolutions)
   return requests.map(req => {
     const { organizationUnit, ...row } = mapListRequest(req)
     return { ...row, department: organizationUnit }
@@ -541,15 +562,15 @@ async function listRequests(where: Prisma.requestsWhereInput) {
 }
 
 type ListRequest = Awaited<ReturnType<typeof readRequestList>>[number]
-type ListApproval = ListRequest['solutions'][number]['approvals'][number]
+type ListApproval = Omit<ListRequest['approvals'][number], 'isFinalApproval'>
 
 function mapListRequest<Request extends { status: string }, Approval extends ListApproval>(
   req: Request & {
     approvals: (Approval & { isFinalApproval: boolean })[]
-    solutions: { approvals: Approval[] }[]
+    solutions?: { approvals: Approval[] }[]
   },
 ) {
-  const { approvals: requestApprovals, solutions, ...request } = req
+  const { approvals: requestApprovals, solutions = [], ...request } = req
   const solutionApprovals = solutions[0]?.approvals ?? []
   const rawApprovals = req.status === 'DesignCostEstimationApproval' && solutions.length > 0
     ? solutionApprovals.map(approval => ({ ...approval, isFinalApproval: false }))
