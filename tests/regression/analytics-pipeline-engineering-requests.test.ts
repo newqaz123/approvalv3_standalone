@@ -2,11 +2,31 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import type { Prisma } from '@prisma/client'
 import { differenceInMinutes } from 'date-fns'
+import * as trend from '@/lib/engineering-resolution-trend'
 import { PIPELINE_PREVIEW_LIMIT } from '@/lib/workflow-pipeline'
 import { createFixtureCompiler } from './fixture-script'
 
+const script = createFixtureCompiler()('src/server-actions/analytics.ts')
+const visibility = { isDeleted: false }
+
+function loadAnalytics(prisma: unknown) {
+  const modules: Record<string, unknown> = {
+    '@/lib/auth-config': { auth: async () => ({ user: { id: 'viewer' } }) },
+    '@/lib/request-visibility/scope': {
+      createRequestVisibilityDb: () => ({}),
+      buildRequestVisibilityWhere: () => visibility,
+    },
+    '@/lib/prisma': { default: prisma },
+    '@/lib/engineering-resolution-trend': trend,
+    '@/lib/workflow-pipeline': { PIPELINE_PREVIEW_LIMIT },
+    'date-fns': { differenceInMinutes },
+  }
+  const actions = {} as typeof import('@/server-actions/analytics')
+  script.runInNewContext({ exports: actions, require: (name: string) => modules[name] })
+  return actions
+}
+
 it('shares one filtered read per invocation for ordered previews and engineering rework', async () => {
-  const visibility = { isDeleted: false }
   const completed = ['e', 'd', 'c', 'b', 'a'].map(id => ({ id, title: `Job ${id}`, status: 'Completed' }))
   const open = { id: 'f', title: 'Open', status: 'SentToEngineer' }
   let rows = [open, ...completed]
@@ -34,20 +54,7 @@ it('shares one filtered read per invocation for ordered previews and engineering
       },
     },
   }
-  const modules: Record<string, unknown> = {
-    '@/lib/auth-config': { auth: async () => ({ user: { id: 'viewer' } }) },
-    '@/lib/request-visibility/scope': {
-      createRequestVisibilityDb: () => ({}),
-      buildRequestVisibilityWhere: () => visibility,
-    },
-    '@/lib/prisma': { default: prisma },
-    '@/lib/workflow-pipeline': { PIPELINE_PREVIEW_LIMIT },
-    'date-fns': { differenceInMinutes },
-  }
-  const actions = {} as typeof import('@/server-actions/analytics')
-  createFixtureCompiler()('src/server-actions/analytics.ts').runInNewContext({
-    exports: actions, require: (name: string) => modules[name],
-  })
+  const actions = loadAnalytics(prisma)
 
   const result = structuredClone(await actions.getAnalyticsData({ dateRange: 'all', requesterId: 'owner' }))
   const titleReads = reads.filter(q => q.select?.title)
@@ -78,3 +85,51 @@ it('shares one filtered read per invocation for ordered previews and engineering
   assert.equal(empty.engineeringMetrics.recentCycles.length, 0)
   assert.deepEqual(events, ['SentToEngineer', 'SendBackToRequester'])
 })
+
+it('skips the return read without starts and keeps the independent legacy trend', async () => {
+  const now = new Date()
+  const row = { id: 'legacy', title: 'Legacy', status: 'SentToEngineer', createdAt: now, updatedAt: now }
+  const reads: string[] = []
+  const actions = loadAnalytics({
+    requests: {
+      async findMany({ select }: Prisma.requestsFindManyArgs) {
+        return select?.title || (select?.id && select.updatedAt) ? [row] : []
+      },
+    },
+    request_activities: {
+      async findMany({ where }: Prisma.request_activitiesFindManyArgs) {
+        if (typeof where?.toStatus !== 'string') return [] // Trend uses lifecycle history.
+        reads.push(where.toStatus)
+        return where.toStatus === 'SendBackToRequester' ? [{ requestId: row.id, createdAt: now }] : []
+      },
+    },
+  })
+
+  const data = structuredClone(await actions.getAnalyticsData({ dateRange: 'all' }))
+  assert.deepEqual(data.engineeringMetrics, {
+    avgCycleHours: 0, medianCycleHours: 0, minCycleHours: 0, maxCycleHours: 0,
+    completedCount: 0, inProgressCount: 0, recentCycles: [],
+  })
+  assert.equal(data.engineeringResolutionTrend.at(-1)?.engineeringUnresolved, 1)
+  assert.deepEqual(reads, ['SentToEngineer'])
+})
+
+for (const failure of ['SentToEngineer', 'SendBackToRequester']) {
+  it(`propagates a failed ${failure} lookup`, async () => {
+    const error = new Error(failure)
+    const actions = loadAnalytics({
+      requests: {
+        async findMany({ select }: Prisma.requestsFindManyArgs) {
+          return select?.title ? [{ id: 'a', title: 'Job a', status: 'Completed' }] : []
+        },
+      },
+      request_activities: {
+        async findMany({ where }: Prisma.request_activitiesFindManyArgs) {
+          if (where?.toStatus === failure) throw error
+          return [{ requestId: 'a', createdAt: new Date() }]
+        },
+      },
+    })
+    await assert.rejects(actions.getAnalyticsData({ dateRange: 'all' }), cause => cause === error)
+  })
+}
