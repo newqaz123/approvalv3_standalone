@@ -10,13 +10,11 @@ import {
 
 /**
  * Regression: the DB-evidence evaluator's T08/T09/T10 FINAL-TRIGGER and
- * FINAL-ORIGIN expectations must assert the CONFIRMED plan rule (plan §1/§6)
- * and FAIL on the known product deviations instead of accepting them:
+ * FINAL-ORIGIN expectations preserve the original requester's route, scope
+ * and origin. Initiator rank determines which Final steps remain.
  *
- *  - the FINAL attempt origin must be the ORIGINAL REQUESTER
- *    (user-requester-a), NEVER the trigger actor — a persisted trigger-actor
- *    origin (solutions.ts createFinalApprovalAttempt originUserId: userId)
- *    must fail `final-origin`;
+ *  - T08D requires only the Department manager at the original order 2,
+ *    with separate initiation, approval and completion activities;
  *  - a MISSING Final trigger by an origin-unit actor must fail
  *    `final-instance`/`terminal-status`;
  *  - the parent Department manager is NOT eligible to start Final (intended
@@ -199,6 +197,34 @@ function t08Workflow(input: TriggerWorkflowInput): DbEvidenceData {
   }
 }
 
+function t08dWorkflow(includeSelfApproval = false) {
+  const requestId = 't08d-request'
+  const data = t08Workflow({
+    title: 'Business T08D 1789800000000-0014', requestId, solutionId: 't08d-solution',
+    finalOrigin: 'user-requester-a', finalRouteVersionId: 'all-defaults-final-default',
+  })
+  data.requests[0].organizationUnitId = 'unit-production-1-section'
+  const instance = data.approvalInstances.find((row) => row.phase === 'FINAL')!
+  instance.originUnitId = 'unit-production-1-section'
+  instance.originPositionId = 'position-staff'
+  const approval = data.requestApprovals.find((row) => row.instanceId === instance.id && row.order === 2)!
+  const group = data.candidateGroups.find((row) => row.id === approval.candidateGroupId)!
+  if (!includeSelfApproval) {
+    data.requestApprovals = data.requestApprovals.filter((row) => row.instanceId !== instance.id || row === approval)
+    data.candidateGroups = data.candidateGroups.filter((row) => row.approvalInstanceId !== instance.id || row === group)
+  }
+  const initiation = { requestId, userId: 'user-section-manager-p', action: 'final_approval_initiated' }
+  const decision = { requestId, userId: 'user-department-manager', action: 'final_approval_approved' }
+  const completion = { requestId, userId: 'user-requester-a', action: 'status_changed', fromStatus: 'FinalApproval', toStatus: 'Completed' }
+  data.requestActivities = [
+    initiation,
+    ...(includeSelfApproval ? [{ ...decision, userId: 'user-section-manager-p' }] : []),
+    decision,
+    completion,
+  ]
+  return { data, instance, approval, group, initiation, decision, completion }
+}
+
 /**
  * T09A premature-denial rows: default Request chain approved, solution
  * submitted but its FIRST step still pending, and NO FINAL instance anywhere
@@ -290,7 +316,7 @@ function t04aCompletedRows(): DbEvidenceData {
 
 // ---------------------------------------------------------------------------
 // T08 — trigger succeeds for every authorized actor; origin stays the
-// original requester; the Department-manager trigger must NOT be missing.
+// original requester. The parent Department manager is denied.
 // ---------------------------------------------------------------------------
 
 describe('db-evidence evaluator: T08 final-trigger authority (all-defaults)', () => {
@@ -355,12 +381,87 @@ describe('db-evidence evaluator: T08 final-trigger authority (all-defaults)', ()
     assert.equal(byName.get('db-evidence/Business T08C/final-route')?.status, 'fail')
     assert.equal(byName.get('db-evidence/Business T08C/final-route-scope')?.status, 'fail', 'the exception scope (unit-production-1-section) must not satisfy the company-default scope expectation')
   })
+})
+
+describe('db-evidence evaluator: T08D Section manager P initiates Final', () => {
+  it('keeps the requester branch and both earlier chains, with only the Department manager deciding Final', () => {
+    const { data } = t08dWorkflow()
+    const checks = evaluateDefaultWorkflowEvidence(data, 'all-defaults')
+    assert.deepEqual(failures(checks), [])
+    const byName = checksByName(checks)
+    for (const name of [
+      'request-ordered-steps', 'request-approvers', 'request-captured-candidates',
+      'solution-ordered-steps', 'solution-approvers', 'solution-captured-candidates',
+      'single-final-attempt', 'final-origin', 'final-requester-branch', 'final-route', 'final-route-scope',
+      'final-published-steps', 'final-ordered-steps', 'final-step-order', 'final-flag-consistency',
+      'final-candidate-group', 'final-captured-candidates', 'final-approvers', 'final-decision',
+      'final-initiation-activity', 'final-decision-activity', 'final-completion-transition',
+      'no-vacant-skips', 'terminal-status',
+    ]) {
+      assert.equal(byName.get(`db-evidence/Business T08D/${name}`)?.status, 'pass', name)
+    }
+  })
+
+  it('rejects a Section manager self-approval even when the Department manager also approved', () => {
+    const { data } = t08dWorkflow(true)
+    const byName = checksByName(evaluateDefaultWorkflowEvidence(data, 'all-defaults'))
+    for (const name of ['final-ordered-steps', 'final-captured-candidates', 'final-approvers', 'final-decision-activity']) {
+      assert.equal(byName.get(`db-evidence/Business T08D/${name}`)?.status, 'fail', name)
+    }
+  })
+
+  const invalidCases: [string, string, (fixture: ReturnType<typeof t08dWorkflow>) => void][] = [
+    ['trigger as origin', 'final-origin', ({ instance }) => { instance.originUserId = 'user-section-manager-p' }],
+    ['wrong origin position', 'final-requester-branch', ({ instance }) => { instance.originPositionId = SECTION_MANAGER }],
+    ['wrong origin unit', 'final-requester-branch', ({ instance }) => { instance.originUnitId = 'unit-production-1' }],
+    ['renumbered step', 'final-step-order', ({ approval }) => { approval.order = 1 }],
+    ['extra candidate', 'final-captured-candidates', ({ group }) => {
+      group.members = [{ userId: 'user-department-manager' }, { userId: 'user-section-manager-p' }]
+    }],
+    ['borrowed group', 'final-candidate-group', ({ group }) => { group.approvalInstanceId = 'unrelated' }],
+    ['missing decision row', 'final-approvers', ({ data, approval }) => {
+      data.requestApprovals = data.requestApprovals.filter((row) => row !== approval)
+    }],
+    ['pending step', 'final-approvers', ({ approval }) => { approval.status = 'pending' }],
+    ['undated decision', 'final-decision', ({ approval }) => { approval.approvedAt = null }],
+    ['pending attempt', 'final-decision', ({ instance }) => { instance.state = 'PENDING' }],
+    ['wrong approver', 'final-approvers', ({ approval }) => { approval.approverId = 'user-section-manager-p' }],
+    ['wrong initiator', 'final-initiation-activity', ({ initiation }) => { initiation.userId = 'user-requester-a' }],
+    ['duplicate initiation', 'final-initiation-activity', ({ data, initiation }) => { data.requestActivities.push(initiation) }],
+    ['missing approval activity', 'final-decision-activity', ({ decision }) => { decision.requestId = 'unrelated' }],
+    ['wrong decision actor', 'final-decision-activity', ({ decision }) => { decision.userId = 'user-section-manager-p' }],
+    ['wrong completion source', 'final-completion-transition', ({ completion }) => { completion.fromStatus = 'SendBackToRequester' }],
+    ['missing completion', 'final-completion-transition', ({ completion }) => { completion.requestId = 'unrelated' }],
+    ['extra attempt', 'single-final-attempt', ({ data, instance }) => {
+      data.approvalInstances.push({ ...instance, id: 'rogue', supersededAt: '2026-09-18T00:01:00Z' })
+    }],
+    ['vacancy skip', 'no-vacant-skips', ({ data, instance }) => {
+      data.instanceSkips.push({ approvalInstanceId: instance.id, requiredPositionId: SECTION_MANAGER, reason: 'VACANT_POSITION' })
+    }],
+    ['incomplete request', 'terminal-status', ({ data }) => { data.requests[0].status = 'FinalApproval' }],
+  ]
+  for (const [description, check, mutate] of invalidCases) {
+    it(`rejects ${description}`, () => {
+      const fixture = t08dWorkflow()
+      mutate(fixture)
+      const byName = checksByName(evaluateDefaultWorkflowEvidence(fixture.data, 'all-defaults'))
+      assert.equal(byName.get(`db-evidence/Business T08D/${check}`)?.status, 'fail')
+    })
+  }
+
+  it('rejects the single-step exception branch despite the same remaining approver', () => {
+    const { data, instance } = t08dWorkflow()
+    instance.routeVersionId = 'final-exception-final-exception'
+    const byName = checksByName(evaluateDefaultWorkflowEvidence(data, 'all-defaults'))
+    assert.equal(byName.get('db-evidence/Business T08D/final-route')?.status, 'fail')
+    assert.equal(byName.get('db-evidence/Business T08D/final-route-scope')?.status, 'fail')
+    assert.equal(byName.get('db-evidence/Business T08D/final-published-steps')?.status, 'fail')
+    assert.equal(byName.get('db-evidence/Business T08D/final-ordered-steps')?.status, 'pass')
+  })
 
   it('still matches FINAL rows by instanceId and fails the separate flag audit on isFinalApproval=false (linkage semantics preserved)', () => {
-    const data = t08Workflow({ title: 'Business T08D 1789800000000-0014', requestId: 't08d-request', solutionId: 't08d-solution', finalOrigin: 'user-requester-a', finalRouteVersionId: 'all-defaults-final-default' })
-    for (const row of data.requestApprovals) {
-      if (row.instanceId === 't08d-request-instance-final') row.isFinalApproval = false
-    }
+    const { data, approval } = t08dWorkflow()
+    approval.isFinalApproval = false
     const byName = checksByName(evaluateDefaultWorkflowEvidence(data, 'all-defaults'))
     assert.equal(byName.get('db-evidence/Business T08D/final-flag-consistency')?.status, 'fail')
     assert.equal(byName.get('db-evidence/Business T08D/final-ordered-steps')?.status, 'pass')

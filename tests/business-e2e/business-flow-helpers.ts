@@ -527,6 +527,8 @@ export async function expectRequestRowStatus(page: Page, title: string, badgeLab
 /** Asserts the request is NOT listed as an action item for the signed-in actor. */
 export async function expectNoMyActionItem(page: Page, title: string): Promise<void> {
   await gotoApp(page, '/requests/my-actions')
+  // The Suspense fallback also has zero rows. Wait for the server to return the list.
+  await expect(page.getByRole('heading', { name: 'My Action Items', exact: true, level: 1 })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('row', { name: new RegExp(escapeRegExp(title)) })).toHaveCount(0)
 }
 
@@ -578,23 +580,7 @@ export async function expectNoApproveControl(page: Page, title: string, listPath
   await expect(dialog.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
 }
 
-/**
- * FINAL-chain approval variant for the T08 trigger workflows: identical to
- * approveCurrentStepViaUi EXCEPT that a request row which never appears in a
- * rendered /requests/my-actions list after a SUCCESSFUL Final trigger fails
- * with a NAMED confirmed-plan violation instead of a bare 30s row timeout.
- *
- * Plan §1/§6 keep the FINAL origin on the ORIGINAL REQUESTER, so a trigger
- * actor who independently holds the first Final rank (Section manager P on
- * the all-defaults chain) MUST remain the first Final approver after they
- * trigger. The known product deviation (plan technical appendix, expected
- * mismatch #2: the trigger path persists originUserId = the TRIGGER actor)
- * instead self-skips the trigger actor's own Final rank, leaves their My
- * Actions EMPTY and offers the next candidate (Department manager) first.
- * That is an honest Fail with a diagnosable reason: the empty My Actions is
- * NEVER encoded as expected and production is NOT changed. Any other row
- * failure (e.g. the list still loading) rethrows the original timeout.
- */
+/** Report the expected Final approver and request if their My Actions row is missing. */
 export async function approveFinalStepViaUiGuardingEmptyMyActions(
   page: Page,
   title: string,
@@ -607,9 +593,7 @@ export async function approveFinalStepViaUiGuardingEmptyMyActions(
   } catch (rowTimeout) {
     if ((await row.count()) === 0) {
       throw new Error(
-        `Confirmed-plan violation (Final origin/self-skip): ${actorLabel} — My Actions rendered with NO item for "${title}" after the successful Final trigger. ` +
-          'Plan §1/§6 require the FINAL origin to stay on the ORIGINAL REQUESTER so a trigger actor holding the first Final rank (Section manager P on the all-defaults chain) keeps that rank; ' +
-          'the product persists originUserId = the TRIGGER ACTOR, which self-skips their own Final rank and offers the next candidate first — failing honestly, production unchanged.',
+        `${actorLabel} — My Actions has no item for "${title}" after the successful Final trigger.`,
       )
     }
     throw rowTimeout
