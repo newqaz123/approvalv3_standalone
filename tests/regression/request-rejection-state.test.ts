@@ -92,7 +92,7 @@ describe('a request is shown as rejected only while that rejection is waiting fo
     assert.match(getMyRequests, /hasRejection: isAwaitingReworkAfterRejection\(/)
 
     const dashboard = readFileSync('src/server-actions/dashboard.ts', 'utf8')
-    assert.match(dashboard, /getMyRequests\(\{ wrStatus: "all" \}\)/)
+    assert.match(dashboard, /getMyRequests\(\{ wrStatus: "all" \}, "followUp"\)/)
     assert.match(dashboard, /hasRejection: request\.hasRejection/)
   })
 
