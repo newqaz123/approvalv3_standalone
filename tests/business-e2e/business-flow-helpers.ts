@@ -1278,7 +1278,9 @@ export async function setEmailSmtpPortViaUi(
   checkpoint: (name: string) => Promise<void>,
   nextPort: string,
 ): Promise<string> {
-  await gotoApp(page, '/admin/email')
+  await page.goto('/admin/email', { timeout: 90_000, waitUntil: 'domcontentloaded' })
+  // Radix renders the seeded provider label after hydration, when the controlled port is safe to edit.
+  await expect(page.locator('#email-provider')).toHaveText('Custom', { timeout: 30_000 })
   const portField = page.locator('#smtp-port')
   await expect(portField).toBeVisible({ timeout: 30_000 })
   const previousPort = await portField.inputValue()
