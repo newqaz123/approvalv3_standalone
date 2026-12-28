@@ -202,6 +202,7 @@ test.describe('route configuration: all-defaults', () => {
   test('T18B stranded attempt: unauthorized restart denied; admin restart with reason rebuilds from current config', async ({ browser }) => {
     test.setTimeout(600_000)
     const title = uniqueBusinessTitle('T18B')
+    const SPARE_ID = 'user-unassigned'
     const SPARE_EMAIL = BUSINESS_ACTOR_EMAILS.unassignedUser
     // The stranded list renders phase/attempt/origin only (ApprovalChainsPanel),
     // so that text cannot prove this request. The browser records the exact
@@ -302,6 +303,26 @@ test.describe('route configuration: all-defaults', () => {
       await page.getByTestId('unassigned-dock-toggle').click()
       await expect(page.getByTestId('unassigned-person-user-unassigned')).toBeVisible({ timeout: 30_000 })
     }
+    const expectSpareInUsersTable = async (page: Page): Promise<void> => {
+      const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: SPARE_EMAIL, exact: true }) })
+      await expect(row.getByText('Active', { exact: true })).toBeVisible({ timeout: 30_000 })
+      await expect(row.getByRole('cell', { name: 'Unassigned', exact: true })).toBeVisible({ timeout: 30_000 })
+
+      // Only admins have a visible role label. Use the signed-in context's owned loopback baseURL.
+      const response = await page.request.get('/api/users?active=true', { maxRedirects: 0 })
+      expect(response.status()).toBe(200)
+      const users: { id: string; email: string }[] = await response.json()
+      expect(Array.isArray(users)).toBe(true)
+      const matches = users.filter(user => user.id === SPARE_ID || user.email === SPARE_EMAIL)
+      expect(matches).toHaveLength(1)
+      expect(matches[0]).toMatchObject({
+        id: SPARE_ID,
+        email: SPARE_EMAIL,
+        role: 'general_dept',
+        positionName: '',
+        unitPathNames: [],
+      })
+    }
 
     await signedInSegment(
       browser,
@@ -312,9 +333,7 @@ test.describe('route configuration: all-defaults', () => {
         await expectProductionManager(page, 'Department manager')
         await expectSpareUnassigned(page)
         await page.goto('/admin/users', { timeout: 90_000 })
-        const baselineSpareRow = page.getByRole('row', { name: new RegExp(escapeRegExp(SPARE_EMAIL)) })
-        await expect(baselineSpareRow.getByText('Active', { exact: true })).toBeVisible({ timeout: 30_000 })
-        await expect(baselineSpareRow.getByText('General Dept')).toBeVisible({ timeout: 30_000 })
+        await expectSpareInUsersTable(page)
         await checkpoint('t18b-baseline-verified')
         return { notes: `Baseline: spare ${SPARE_EMAIL} active general_dept with no active assignment/team; Production 1 manager is the original Department manager` }
       },
@@ -497,12 +516,11 @@ test.describe('route configuration: all-defaults', () => {
         verifyRestoration: async () => {
           if (!session.page) throw new Error('T18B cleanup session was not opened')
           await session.page.goto('/admin/users', { timeout: 90_000 })
-          for (const email of [BUSINESS_ACTOR_EMAILS.sectionManagerP, BUSINESS_ACTOR_EMAILS.departmentManager, SPARE_EMAIL]) {
+          for (const email of [BUSINESS_ACTOR_EMAILS.sectionManagerP, BUSINESS_ACTOR_EMAILS.departmentManager]) {
             const row = session.page.getByRole('row', { name: new RegExp(escapeRegExp(email)) })
             await expect(row.getByText('Active', { exact: true })).toBeVisible({ timeout: 30_000 })
           }
-          const spareRow = session.page.getByRole('row', { name: new RegExp(escapeRegExp(SPARE_EMAIL)) })
-          await expect(spareRow.getByText('General Dept')).toBeVisible({ timeout: 30_000 })
+          await expectSpareInUsersTable(session.page)
           await openProduction1UnitPanel(session.page)
           await expectProductionManager(session.page, 'Department manager')
           await expectSpareUnassigned(session.page)
