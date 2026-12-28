@@ -2010,7 +2010,6 @@ export async function resubmitRequest(input: {
       approvals: {
         where: { OR: [...CURRENT_INSTANCE_ROW_FILTER] },
       },
-      requester: true,
     },
   })
 
