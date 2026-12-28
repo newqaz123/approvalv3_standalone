@@ -527,6 +527,8 @@ export async function expectRequestRowStatus(page: Page, title: string, badgeLab
 /** Asserts the request is NOT listed as an action item for the signed-in actor. */
 export async function expectNoMyActionItem(page: Page, title: string): Promise<void> {
   await gotoApp(page, '/requests/my-actions')
+  // The Suspense fallback also has zero rows. Wait for the server to return the list.
+  await expect(page.getByRole('heading', { name: 'My Action Items', exact: true, level: 1 })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('row', { name: new RegExp(escapeRegExp(title)) })).toHaveCount(0)
 }
 
