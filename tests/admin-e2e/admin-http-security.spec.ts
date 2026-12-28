@@ -473,7 +473,13 @@ test('authorized admin: pages render, all ten guarded action ids resolve, read-a
   // Both admin pages compiled: the app-generated manifest must now carry
   // every guarded export (a missing id fails loudly = explicit coverage gap).
   state.actionIds = await resolveAllGuardedActionIds()
-  expect(state.actionIds.size).toBeGreaterThanOrEqual(20)
+  const guardedIds = new Set<string>()
+  for (const { file, exportName } of ADMIN_GUARDED_ACTION_EXPORTS) {
+    const id = findActionId(state.actionIds, file, exportName)
+    expect(id, `${exportName} must have a nonempty action id`).toMatch(/\S/)
+    guardedIds.add(id)
+  }
+  expect(guardedIds.size).toBe(10)
 
   // Astra run-6 review — runtime-derived conditional capture: resolve the
   // six REQUIRED ui-wire exports' IDs from THIS run's manifest (never a
