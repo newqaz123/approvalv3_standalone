@@ -2317,11 +2317,7 @@ export async function getAllRequestsForRetention(includeArchived: boolean = true
       title: true,
       status: true,
       isArchived: true,
-      createdAt: true,
       updatedAt: true,
-      requester: {
-        select: { name: true, email: true },
-      },
       organizationUnit: {
         select: { name: true },
       },
