@@ -608,10 +608,10 @@ async function listRequests(requestWhere: Prisma.requestsWhereInput) {
   return requestsWithApprovals
 }
 
-/**
- * Get a single request by ID with all details
- */
-export async function getRequest(id: string) {
+/** Keep the full detail contract for callers that don't opt into the modal projection. */
+export function getRequest(id: string, projection: 'modal'): ReturnType<typeof readRequest<'modal'>>
+export function getRequest(id: string): ReturnType<typeof readRequest<'full'>>
+export async function getRequest(id: string, projection?: 'modal') {
   const { user: _authUser } = (await auth()) ?? {}; const userId = _authUser?.id
 
   if (!userId) {
@@ -621,6 +621,30 @@ export async function getRequest(id: string) {
   if (!(await canUserViewRequest(userId, id))) {
     return null
   }
+
+  return readRequest(id, projection === 'modal' ? 'modal' : 'full')
+}
+
+async function readRequest<Projection extends 'full' | 'modal'>(id: string, projection: Projection) {
+  // Preserve literal false for Prisma so the modal type excludes these relations too.
+  function fullOnly<const T extends object>(fields: T) {
+    return { full: fields, modal: false as const }[projection]
+  }
+
+  const userName = { select: { id: true, name: true } } as const
+  const fileAttachments = {
+    select: {
+      id: true,
+      fileName: true,
+      fileType: true,
+      fileSize: true,
+      filePath: true,
+      description: true,
+      createdAt: true,
+      uploadedBy: fullOnly({ select: { name: true } }),
+    },
+    orderBy: { createdAt: 'asc' },
+  } as const
 
   const request = await prisma.requests.findUnique({
     where: { id },
@@ -644,12 +668,7 @@ export async function getRequest(id: string) {
           },
         },
       },
-      workRequisitionReceivedBy: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
+      workRequisitionReceivedBy: fullOnly(userName),
       subTasks: {
         select: {
           id: true,
@@ -674,40 +693,16 @@ export async function getRequest(id: string) {
               isActive: true,
             },
           },
-          createdBy: {
-            select: { id: true, name: true },
-          },
-          updatedBy: {
-            select: { id: true, name: true },
-          },
-          completedBy: {
-            select: { id: true, name: true },
-          },
+          createdBy: userName,
+          updatedBy: userName,
+          completedBy: fullOnly(userName),
         },
         orderBy: [
           { isCompleted: 'asc' },
           { updatedAt: 'desc' },
         ],
       },
-      fileAttachments: {
-        select: {
-          id: true,
-          fileName: true,
-          fileType: true,
-          fileSize: true,
-          filePath: true,
-          description: true,
-          createdAt: true,
-          uploadedBy: {
-            select: {
-              name: true,
-            },
-          },
-        },
-        orderBy: {
-          createdAt: 'asc',
-        },
-      },
+      fileAttachments,
       activities: {
         select: {
           id: true,
@@ -805,25 +800,7 @@ export async function getRequest(id: string) {
               createdAt: 'asc',
             },
           },
-          fileAttachments: {
-            select: {
-              id: true,
-              fileName: true,
-              fileType: true,
-              fileSize: true,
-              filePath: true,
-              description: true,
-              createdAt: true,
-              uploadedBy: {
-                select: {
-                  name: true,
-                },
-              },
-            },
-            orderBy: {
-              createdAt: 'asc',
-            },
-          },
+          fileAttachments,
         },
         orderBy: {
           createdAt: 'desc',

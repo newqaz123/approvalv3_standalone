@@ -67,7 +67,12 @@ function fixture(viewOnly = false) {
       sub_task_stages: { findMany() { calls.push('stages'); return data.readStages() } },
       sub_contractors: { findMany() { calls.push('subcontractors'); return subcontractors } },
     } },
-    '@/server-actions/requests': { getRequest: () => { calls.push('request'); return request } },
+    '@/server-actions/requests': { getRequest: (id: string, projection: string) => {
+      assert.equal(id, 'r')
+      assert.equal(projection, 'modal')
+      calls.push('request')
+      return request
+    } },
     '@/server-actions/engineering-sub-tasks': options,
     '@/server-actions/approvals': { canUserApprove: check('approval') },
     '@/server-actions/solutions': {
