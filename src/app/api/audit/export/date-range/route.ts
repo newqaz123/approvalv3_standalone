@@ -85,8 +85,9 @@ export async function GET(request: NextRequest) {
 
       // Get unique request IDs from activities (filter out system activities with null requests)
       const requestIds = [...new Set(activities.map((a) => a.request?.id).filter((id): id is string => id !== undefined))]
+      const systemOnly = requestIds.length === 0
 
-      const requestSnapshots = await prisma.requests.findMany({
+      const requestSnapshots = systemOnly ? [] : await prisma.requests.findMany({
         where: {
           id: {
             in: requestIds,
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
         select: AUDIT_SNAPSHOT_SELECT,
       })
 
-      const units = await prisma.organization_units.findMany({
+      const units = systemOnly ? [] : await prisma.organization_units.findMany({
         select: {
           id: true,
           name: true,
