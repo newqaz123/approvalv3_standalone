@@ -138,8 +138,16 @@ async function openUnitSharingSwitch(page: Page, unitId: string): Promise<Locato
   // First visit of /admin/organization can cold-compile for >30s in the native
   // Next server (T11B 2026-09-18T16-17-39 run: GET 200 in 31.6s vs 30s nav timeout).
   await page.goto('/admin/organization', { timeout: 90_000, waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('organization-tree')).toBeVisible({ timeout: 90_000 })
-  const header = page.getByTestId(`unit-header-${unitId}`)
+  const tree = page.getByTestId('organization-tree').filter({ visible: true })
+  await expect(tree).toBeVisible({ timeout: 90_000 })
+  // The server-rendered tree is visible before Manage has a click handler.
+  // ZoomableFlowchart sets both inline dimensions in its client layout effect.
+  const sizer = page.getByTestId('flowchart-zoom-sizer').filter({ has: tree })
+  await expect.poll(
+    () => sizer.evaluate(({ style }) => parseFloat(style.width) > 0 && parseFloat(style.height) > 0),
+    { message: 'Wait for the organization chart to measure the visible tree', timeout: 20_000 },
+  ).toBe(true)
+  const header = tree.getByTestId(`unit-header-${unitId}`)
   await header.hover()
   // TEST-ONLY: hover-reveal (`invisible` / group-hover:visible) stays visibility:hidden
   // under Playwright, and force-click still requires a visible box (1.58.2).
@@ -148,7 +156,7 @@ async function openUnitSharingSwitch(page: Page, unitId: string): Promise<Locato
     content:
       '[data-testid^="unit-hover-actions-"] { display: flex !important; visibility: visible !important; opacity: 1 !important; }',
   })
-  const manage = page.getByTestId(`unit-manage-${unitId}`)
+  const manage = tree.getByTestId(`unit-manage-${unitId}`)
   await expect(manage).toBeVisible({ timeout: 20_000 })
   await manage.click()
   await expect(page.getByTestId('organization-manage-drawer')).toBeVisible({ timeout: 20_000 })
