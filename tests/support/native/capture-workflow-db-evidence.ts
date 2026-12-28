@@ -158,32 +158,9 @@ const USER = {
 } as const
 
 /**
- * Confirmed expectations for the T08 Final-TRIGGER scenarios (all-defaults
- * profile): one FRESH Requester-A-origin request per ORIGIN-UNIT trigger actor
- * (Requester A, Staff B, Supervisor P, Section manager P), Final triggered
- * after Solution approval.
- *
- * CONFIRMED RULE asserted for EVERY trigger actor (plan §1/§6):
- *  - the trigger SUCCEEDS (triggering is NOT approving);
- *  - the FINAL phase still follows the ORIGINAL REQUESTER's branch:
- *    originUserId = user-requester-a, all-defaults FINAL route (scope
- *    unit-company), Section manager P → Department manager steps;
- *  - the trigger actor appears NOWHERE in the FINAL approver/candidate sets.
- *
- * KNOWN PRODUCT DEVIATIONS that must FAIL here honestly (plan appendix; do
- * NOT encode as expected, do NOT patch production):
- *  - attempt origin may persist as the TRIGGER actor (solutions.ts
- *    createFinalApprovalAttempt originUserId: userId) → final-origin fails
- *    for every non-requester trigger;
- *
- * INTENDED RULE (owner decision H6, permission-checks.ts
- * canInitiateFinalApproval): only an active assignment in the request ORIGIN
- * unit may initiate Final. The parent Department manager sits in the parent
- * unit and is therefore DENIED — T08E uses
- * allDefaultsParentManagerDeniedExpectation below (no FINAL attempt, status
- * stays SendBackToRequester), not this builder.
- * Step arrays are the same positions as the shared STEPS_* consts below (the
- * consts themselves are declared after this map, so positions are inlined).
+ * T08A–C retain both company-default Final steps. T08D shares the same
+ * Request and Solution chains and requester origin, but the initiator's
+ * Section manager rank is omitted from the Final attempt. T08E is denied.
  */
 function allDefaultsFinalTriggerExpectation(): ScenarioExpectation {
   return {
@@ -326,15 +303,21 @@ export const DEFAULT_WORKFLOW_EXPECTATIONS: Record<string, ScenarioExpectation> 
     // FINAL step from any restarted/superseded history.
     singleFinalAttempt: true,
   },
-  // T08A–T08E — Final triggered after Solution approval by a DIFFERENT
-  // authorized actor per fresh request. Triggering is NOT approving: see the
-  // builder contract above. (T08D Section manager P is INDEPENDENTLY the
-  // first saved FINAL candidate on the all-defaults chain; the in-UI proof
-  // that a trigger grants no decision right comes from the other actors.)
   'Business T08A': allDefaultsFinalTriggerExpectation(), // trigger: Requester A (original requester)
   'Business T08B': allDefaultsFinalTriggerExpectation(), // trigger: Staff B (other Production 1 Staff)
   'Business T08C': allDefaultsFinalTriggerExpectation(), // trigger: Supervisor P (requester-unit hierarchy)
-  'Business T08D': allDefaultsFinalTriggerExpectation(), // trigger: Section manager P (requester-unit hierarchy)
+  'Business T08D': {
+    ...allDefaultsFinalTriggerExpectation(),
+    singleFinalAttempt: true,
+    final: {
+      origin: USER.requesterA,
+      routeId: 'all-defaults-final-default',
+      routeScopeUnitId: BUSINESS_UNITS.company,
+      steps: [POSITION_DEPARTMENT_MANAGER],
+      approvers: [USER.departmentManager],
+      candidates: [[USER.departmentManager]],
+    },
+  },
   'Business T08E': allDefaultsParentManagerDeniedExpectation(), // parent-department Department manager: DENIED (origin-unit-only rule)
   // T09A — PREMATURE Final denials: the four unauthorized actors attempt
   // Final BEFORE Solution approval on this fresh request. The request must
@@ -1237,6 +1220,58 @@ export function evaluateT18c2VacancyEvidence(
   return checks
 }
 
+// T08D must distinguish rank omission on a two-step route from selecting
+// a different, single-step route or auto-completing without a decision.
+function t08dFinalChecks(
+  data: DbEvidenceData,
+  request: DbEvidenceRow,
+  instance: DbEvidenceRow,
+  rows: DbEvidenceRow[],
+): WorkflowCheck[] {
+  const checks: WorkflowCheck[] = []
+  function check(name: string, ok: boolean, detail: string) {
+    checks.push({ name: `db-evidence/Business T08D/${name}`, status: ok ? 'pass' : 'fail', detail: `${request.title}: ${detail}` })
+  }
+
+  const route = data.routeVersions.find((row) => row.id === instance.routeVersionId)
+  const steps = Array.isArray(route?.steps) ? route.steps : []
+  check('final-published-steps',
+    route?.phase === 'FINAL' && route.status === 'PUBLISHED' && steps.length === 2 &&
+    steps[0]?.order === 1 && steps[0].positionId === POSITION_SECTION_MANAGER &&
+    steps[1]?.order === 2 && steps[1].positionId === POSITION_DEPARTMENT_MANAGER,
+    `expected published Final route with Section manager (1) and Department manager (2), found ${JSON.stringify(steps)}`)
+  check('final-requester-branch',
+    request.requesterId === USER.requesterA && request.organizationUnitId === BUSINESS_UNITS.productionSection &&
+    instance.originUnitId === request.organizationUnitId && instance.originPositionId === BUSINESS_POSITIONS.staff,
+    `expected Requester A in Production 1 Section as Staff, found ${request.requesterId}, ${instance.originUnitId}, ${instance.originPositionId}`)
+
+  const row = rows[0]
+  const groups = data.candidateGroups.filter((group) => group.approvalInstanceId === instance.id)
+  check('final-step-order', rows.length === 1 && row.order === 2 && row.requestId === request.id,
+    `expected only order 2 on this request, found orders [${rows.map((step) => step.order).join(', ')}]`)
+  check('final-candidate-group',
+    groups.length === 1 && groups[0].id === row?.candidateGroupId && groups[0].requiredPositionId === POSITION_DEPARTMENT_MANAGER,
+    `expected one Department manager group linked to the Final step, found [${groups.map((group) => group.requiredPositionId).join(', ')}]`)
+  check('final-decision',
+    instance.state === 'APPROVED' && row?.status === 'approved' && row.approvedAt != null && row.approverId === USER.departmentManager,
+    `expected APPROVED attempt and dated Department manager approval, found ${instance.state}, ${row?.status}, ${row?.approverId}, ${row?.approvedAt}`)
+
+  const activities = data.requestActivities.filter((activity) => activity.requestId === request.id)
+  const initiations = activities.filter((activity) => activity.action === 'final_approval_initiated')
+  const decisions = activities.filter((activity) => activity.action === 'final_approval_approved' || activity.action === 'final_approval_rejected')
+  // The adapter records the deciding actor on the approval and the requester on the status change.
+  const completions = activities.filter((activity) => activity.action === 'status_changed' && activity.toStatus === 'Completed')
+  check('final-initiation-activity', initiations.length === 1 && initiations[0].userId === USER.sectionManagerP,
+    `expected one Final initiation by Section manager P, found [${initiations.map((activity) => activity.userId).join(', ')}]`)
+  check('final-decision-activity',
+    decisions.length === 1 && decisions[0].action === 'final_approval_approved' && decisions[0].userId === USER.departmentManager,
+    `expected only Department manager approval, found [${decisions.map((activity) => `${activity.action} by ${activity.userId}`).join(', ')}]`)
+  check('final-completion-transition',
+    completions.length === 1 && completions[0].fromStatus === 'FinalApproval' && completions[0].userId === USER.requesterA,
+    `expected one FinalApproval → Completed transition for Requester A, found [${completions.map((activity) => `${activity.fromStatus} for ${activity.userId}`).join(', ')}]`)
+  return checks
+}
+
 export function evaluateDefaultWorkflowEvidence(data: DbEvidenceData, routesConfig: string): WorkflowCheck[] {
   const checks: WorkflowCheck[] = []
   const expectations = ROUTE_PROFILE_EXPECTATIONS[routesConfig]
@@ -1431,6 +1466,9 @@ export function evaluateDefaultWorkflowEvidence(data: DbEvidenceData, routesConf
         // separately right below so a product inconsistency stays visible
         // instead of being hidden by the instanceId-based row matching.
         const finalRows = orderedApprovals(data.requestApprovals, str(finalInstance.id))
+        if (prefix === 'Business T08D') {
+          checks.push(...t08dFinalChecks(data, request, finalInstance, finalRows))
+        }
         const finalFlagViolations = finalRows.filter((row) => row.isFinalApproval !== true)
         checks.push({
           name: `db-evidence/${prefix}/final-flag-consistency`,

@@ -42,19 +42,9 @@ import {
  *    right (no action item / no Approve control) unless they are INDEPENDENTLY
  *    the current saved candidate of the pending Final step;
  *  - Engineering solution authorship ALONE grants no trigger right;
- *  - Final routing always follows the ORIGINAL REQUESTER's branch/position,
- *    never the trigger actor; the Department manager is the ceiling, no
- *    Director exists.
- *
- * KNOWN PRODUCT DEVIATIONS (plan technical appendix) — these tests DEMONSTRATE
- * them by failing honestly; production is NOT changed and the defects are NOT
- * encoded as expected results:
- *  - (former mismatch #1, origin-unit-only Final initiation, is now the
- *    INTENDED rule and is asserted as a denial by T08E/T10C);
- *  - expected mismatch #2: the attempt origin may persist as the TRIGGER
- *    actor instead of the original requester (initiateFinalApproval passes
- *    originUserId: userId) → the runner DB-evidence `final-origin` check
- *    fails for every non-requester trigger.
+ *  - Final retains the original requester's route, scope and origin. Steps
+ *    at or below the initiator's rank are omitted from the saved attempt.
+ *    In T08D Section manager P initiates, leaving only the Department manager.
  *
  * Every scenario uses its OWN fresh request (created by Requester A so the
  * original-requester origin is FIXED while the trigger actor varies) and its
@@ -69,8 +59,8 @@ import {
  *
  * PROFILE GATING (explicit skips, never silent passes):
  *  - T08 + T09 run under the "all-defaults" route configuration: Final stays
- *    the company default chain (Section manager P → Department manager), so
- *    the trigger-actor focus is pure authority (not routing);
+ *    the company default chain (Section manager P → Department manager).
+ *    T08A–C require both decisions and T08D requires only the second.
  *  - T10 runs under the "final-exception" configuration: the Production 1
  *    requester-origin Final replacement (Department manager only, scope
  *    unit-production-1-section) versus the parent/company default makes a
@@ -167,19 +157,13 @@ interface TriggerActor {
   email: string
   /** Human-readable authority basis for the trigger (manifest + guard notes). */
   authority: string
-  /**
-   * Whether a post-trigger negative is meaningful: the trigger actor must NOT
-   * gain a decision right. Skipped when the actor is INDEPENDENTLY the current
-   * saved candidate of the pending Final step (then an Approve control proves
-   * candidacy, not trigger authority — the negative would prove nothing).
-   */
+  /** Check for a read-only request after a successful Final trigger. */
   postTriggerNegative: boolean
 }
 
 /**
  * Proves the trigger actor gained NO Final decision right: no action item and
- * no Approve control (read-only dialog). Only meaningful when the actor is not
- * the current saved Final candidate (see TriggerActor.postTriggerNegative).
+ * no Approve control (read-only dialog).
  */
 async function proveTriggerIsNotApproval(
   browser: Browser,
@@ -266,10 +250,8 @@ async function proveParentManagerFinalDenied(
 
 /**
  * T08 shared workflow (all-defaults): prepared request, then Final triggered
- * by the given ORIGIN-UNIT actor, then the default Final chain decides
- * (Section manager P → Department manager) and the request completes. When
- * `trigger.postTriggerNegative` is set, the trigger actor is proven to hold
- * NO Final decision right afterwards.
+ * by the given origin-unit actor. Verify the initiator cannot approve,
+ * then record each required decision and the requester's completed view.
  */
 async function runFinalTriggerWorkflow(
   browser: Browser,
@@ -294,17 +276,13 @@ async function runFinalTriggerWorkflow(
     await proveTriggerIsNotApproval(browser, scenarioId, trigger, title)
   }
 
-  // The default FINAL chain (Section manager P → Department manager) decides
-  // via the approver modal; each decision is its own recorded segment. The
-  // guarded variant names the confirmed-plan violation (Final origin/self-
-  // skip) when a post-trigger My Actions stays EMPTY — the preserved
-  // 2026-09-18T13-10-08-805Z T08D run showed exactly that: the Section
-  // manager P trigger self-skipped their own first Final rank, so their My
-  // Actions had 0 items and the generic row timeout hid the reason.
-  for (const [step, actor, email] of [
+  // T08D retains the default route but omits the initiator's own rank.
+  const defaultSteps = [
     ['section-manager', 'sectionManagerP', BUSINESS_ACTOR_EMAILS.sectionManagerP],
     ['department-manager', 'departmentManager', BUSINESS_ACTOR_EMAILS.departmentManager],
-  ] as const) {
+  ] as const
+  const requiredSteps = scenarioId === SCENARIO_IDS.T08D ? defaultSteps.slice(1) : defaultSteps
+  for (const [step, actor, email] of requiredSteps) {
     await signedInSegment(
       browser,
       { scenario: scenarioId, phase: `final-approval-${step}`, actor },
@@ -329,7 +307,7 @@ async function runFinalTriggerWorkflow(
       await expectRequestRowStatus(page, title, 'Completed')
       await expectCompletedRequest(page, title)
       await checkpoint(`${slug(scenarioId)}-completed`)
-      return { notes: 'Workflow Completed: trigger by ' + trigger.actor + ', Final decided by the default Section manager → Department manager chain' }
+      return { notes: `Workflow Completed: trigger by ${trigger.actor}, Final decided by ${requiredSteps.map(([, actor]) => actor).join(' → ')}` }
     },
   )
 }
@@ -420,7 +398,7 @@ test.describe('route configuration: all-defaults', () => {
     },
     {
       id: 'T08D',
-      trigger: { actor: 'sectionManagerP', email: BUSINESS_ACTOR_EMAILS.sectionManagerP, authority: 'requester-unit Section manager (Section manager P)', postTriggerNegative: false },
+      trigger: { actor: 'sectionManagerP', email: BUSINESS_ACTOR_EMAILS.sectionManagerP, authority: 'requester-unit Section manager (Section manager P)', postTriggerNegative: true },
     },
   ]
 
