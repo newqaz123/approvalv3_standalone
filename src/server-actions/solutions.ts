@@ -432,7 +432,7 @@ export async function submitSolution(input: SubmitSolutionActionInput) {
         phase: 'SOLUTION',
         actorId: user.id,
         orderedApproverIds: orderedApprovers,
-      })
+      }, { insertedSolution: solution })
       if (attempt.statusChange) {
         await updateRequestStatusExpecting(tx, {
           requestId: validated.requestId,
@@ -458,7 +458,7 @@ export async function submitSolution(input: SubmitSolutionActionInput) {
         solutionId: solution.id,
         phase: 'SOLUTION',
         originUserId: user.id,
-      })
+      }, { insertedSolution: solution })
       if (attempt.statusChange) {
         await updateRequestStatusExpecting(tx, {
           requestId: validated.requestId,

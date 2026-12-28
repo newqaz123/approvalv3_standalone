@@ -383,6 +383,23 @@ export async function buildNormalApprovalInstance(
   })
 }
 
+// Only pass the row returned by create in this same Serializable transaction.
+// Immediate document FKs rule out earlier instances for its new UUID. The
+// builder's attempt: 1 is a placeholder even for revisions and restarts.
+export type InsertedApprovalDocument =
+  | { insertedRequest: { id: string } }
+  | { insertedSolution: { id: string } }
+
+export function isInsertedApprovalDocument(
+  target: Pick<ApprovalInstancePlan, 'phase' | 'requestId' | 'solutionId' | 'restartOfInstanceId'>,
+  inserted?: InsertedApprovalDocument,
+): boolean {
+  if (!inserted || target.restartOfInstanceId) return false
+  return 'insertedRequest' in inserted
+    ? target.phase === 'REQUEST' && target.requestId === inserted.insertedRequest.id
+    : target.phase === 'SOLUTION' && target.solutionId === inserted.insertedSolution.id
+}
+
 async function nextAttemptNumber(tx: ApprovalInstanceTx, plan: ApprovalInstancePlan): Promise<number> {
   const where = plan.phase === 'SOLUTION'
     ? { solutionId: requireSolutionId(plan), phase: plan.phase }
@@ -446,9 +463,10 @@ async function writeApprovalRow(
 export async function persistApprovalInstance(
   tx: ApprovalInstanceTx,
   plan: ApprovalInstancePlan,
+  inserted?: InsertedApprovalDocument,
 ): Promise<ApprovalInstancePlan & { id: string }> {
   try {
-    const attempt = await nextAttemptNumber(tx, plan)
+    const attempt = isInsertedApprovalDocument(plan, inserted) ? 1 : await nextAttemptNumber(tx, plan)
     const labels = await loadDisplayLabels(tx, plan.steps.flatMap((step) => [...step.candidateUserIds]))
     const instance = await tx.approval_instances.create({
       data: instanceRow(plan, attempt),

@@ -235,6 +235,7 @@ export async function createRequest(input: CreateRequestInput) {
       const attempt = await createRequestApprovalAttempt(
         createCleanStartPhaseAttemptTx(tx as unknown as CleanStartAttemptStore),
         { requestId: newRequest.id, phase: 'REQUEST', originUserId: user.id },
+        { insertedRequest: newRequest },
       )
       if (attempt.statusChange) {
         newRequest = await tx.requests.update({

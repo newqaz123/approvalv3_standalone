@@ -12,6 +12,7 @@ import {
   createCustomPersonAttempt,
   createFinalApprovalAttempt,
   createRequestApprovalAttempt,
+  createSolutionApprovalAttempt,
   requireAssignableSubmitter,
   resolvePhaseOrigin,
   type PhaseAttemptTx,
@@ -98,6 +99,7 @@ const publishedRoute: ResolvedApprovalRoute = {
 
 type RecordedTx = PhaseAttemptTx & {
   instances: Array<Record<string, unknown>>
+  historyReads: Array<Parameters<PhaseAttemptTx['approval_instances']['findFirst']>[0]>
   instanceUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }>
   requestApprovals: Array<Record<string, unknown>>
   solutionApprovals: Array<Record<string, unknown>>
@@ -140,6 +142,7 @@ function createAttemptTx(input: {
   const ownTeam: AssignmentNode[] = []
   const tx: RecordedTx = {
     instances,
+    historyReads: [],
     instanceUpdates,
     requestApprovals,
     solutionApprovals,
@@ -173,6 +176,7 @@ function createAttemptTx(input: {
     },
     approval_instances: {
       async findFirst(args) {
+        tx.historyReads.push(args)
         const matching = instances.filter((row) => {
           if (args.where.phase !== undefined && row.phase !== args.where.phase) return false
           if (args.where.requestId !== undefined && row.requestId !== args.where.requestId) return false
@@ -364,6 +368,7 @@ describe('createCustomPersonAttempt', () => {
       orderedApproverIds: ['u-approver-b', 'u-approver-a'],
       actorId: 'u-initiator',
     })
+    assert.deepEqual(tx.historyReads.map(read => read.select), [{ id: true }, { attempt: true }])
     assert.equal(tx.requestApprovals.length, 2)
     assert.deepEqual(
       tx.requestApprovals.map((row) => ({
@@ -497,6 +502,7 @@ describe('normal attempt creators use B4 builder+persist', () => {
       originUserId: 'u-initiator',
     })
     assert.equal(result.instance.phase, 'FINAL')
+    assert.deepEqual(tx.historyReads.map(read => read.select), [{ id: true }, { attempt: true }])
     assert.equal(tx.originCalls[0]?.originUserId, 'u-initiator')
     assert.equal(tx.instances[0]?.originUserId, 'u-requester')
   })
@@ -518,6 +524,56 @@ describe('attempt creators supersede the prior current instance', () => {
     path: submitterPath,
     requestId: 'r1',
     source: 'SOLUTION_SUBMITTER',
+  }
+
+  for (const kind of ['request', 'solution', 'custom solution'] as const) {
+    it(`${kind} skips both history reads only for the matching insert, then supersedes attempt 1`, async t => {
+      const origin = kind === 'request' ? requesterOrigin : submitterOrigin
+      const id = kind === 'request' ? 'r1' : 's1'
+      function start(tx: RecordedTx, insertedId?: string) {
+        const requestId = 'r1'
+        const originUserId = origin.originUserId
+        if (kind === 'request') {
+          return createRequestApprovalAttempt(tx, { requestId, phase: 'REQUEST', originUserId },
+            insertedId ? { insertedRequest: { id: insertedId } } : undefined)
+        }
+        const inserted = insertedId ? { insertedSolution: { id: insertedId } } : undefined
+        const document = { requestId, solutionId: 's1', phase: 'SOLUTION' as const }
+        return kind === 'solution'
+          ? createSolutionApprovalAttempt(tx, { ...document, originUserId }, inserted)
+          : createCustomPersonAttempt(tx, {
+              ...document, actorId: originUserId, orderedApproverIds: ['u-approver-a', 'u-approver-b'],
+            }, inserted)
+      }
+
+      const baseline = createAttemptTx({ origin })
+      const expected = await start(baseline)
+      const tx = createAttemptTx({ origin })
+      const first = await start(tx, id)
+      t.diagnostic(`approval_instances.findFirst: default ${baseline.historyReads.length}, inserted ${tx.historyReads.length}`)
+      assert.deepEqual(baseline.historyReads.map(read => read.select), [{ id: true }, { attempt: true }])
+      assert.equal(tx.historyReads.length, 0)
+      assert.equal(tx.instanceUpdates.length, 0)
+      assert.equal(first.instance.attempt, 1)
+      assert.deepEqual(first, expected)
+      assert.deepEqual(tx.instances, baseline.instances)
+      assert.deepEqual(tx.requestApprovals, baseline.requestApprovals)
+      assert.deepEqual(tx.solutionApprovals, baseline.solutionApprovals)
+      assert.deepEqual(tx.originCalls, baseline.originCalls)
+      assert.equal(tx.routeCalls, baseline.routeCalls)
+
+      const second = await start(tx)
+      assert.deepEqual(tx.historyReads, baseline.historyReads)
+      assert.equal(second.instance.attempt, 2)
+      assert.ok(tx.instances[0].supersededAt instanceof Date)
+      assert.equal(tx.instances.find(row => row.id === second.instance.id)?.supersededAt, undefined)
+      assert.deepEqual(tx.instanceUpdates.map(update => update.where.id), [first.instance.id])
+
+      const third = await start(tx, 'different-id')
+      assert.deepEqual(tx.historyReads.slice(2), baseline.historyReads)
+      assert.equal(third.instance.attempt, 3)
+      assert.ok(tx.instances[1].supersededAt instanceof Date)
+    })
   }
 
   it('second createRequestApprovalAttempt writes only supersededAt on the prior current row; pending current attempt does not authorize resubmit', async () => {
@@ -577,6 +633,25 @@ describe('attempt creators supersede the prior current instance', () => {
     assert.deepEqual(Object.keys(tx.instanceUpdates[0]?.data ?? {}), ['supersededAt'])
     assert.equal(tx.instances.find((row) => row.id === second.instance.id)?.supersededAt, undefined)
     assert.equal(currentRejectionAuthorizesResubmit(tx.instances, tx.solutionApprovals), false)
+  })
+})
+
+describe('inserted document source contract', () => {
+  it('only opts in with the row created inside createRequest or submitSolution', () => {
+    for (const [file, action, row, option, count] of [
+      ['requests', 'createRequest', 'newRequest', 'insertedRequest', 1],
+      ['solutions', 'submitSolution', 'solution', 'insertedSolution', 2],
+    ] as const) {
+      const source = readFileSync(`src/server-actions/${file}.ts`, 'utf8')
+      const start = source.indexOf(`export async function ${action}(`)
+      const body = source.slice(start, source.indexOf('\nexport async function ', start + 1))
+      const insert = body.indexOf(`${row} = await tx.${file}.create(`)
+      const end = body.indexOf('isolationLevel: APPROVAL_ENGINE_TRANSACTION_ISOLATION')
+      const transaction = body.indexOf('prisma.$transaction')
+      assert.ok(transaction >= 0 && insert > transaction && end > insert)
+      assert.equal(body.slice(insert, end).split(`${option}: ${row}`).length - 1, count)
+      assert.equal(source.split(option).length - 1, count)
+    }
   })
 })
 
