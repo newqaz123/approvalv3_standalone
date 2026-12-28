@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import * as XLSX from 'xlsx'
 import { z } from 'zod'
 import * as currentInstance from '@/lib/approval-engine/current-instance'
 import { buildFollowUpDashboard, type FollowUpVisibleRequest } from '@/lib/follow-up-dashboard'
 import { descendantUnitIds } from '@/lib/organization/hierarchy'
+import { buildRequestExportRows } from '@/lib/request-export'
 import { isAwaitingReworkAfterRejection } from '@/lib/request-rejection-state'
 import * as visibility from '@/lib/request-visibility/scope'
 import { createFixtureCompiler } from './fixture-script'
@@ -62,7 +64,7 @@ function fixture(role: 'admin' | 'general_dept' | null, records: readonly unknow
       return rows
     } },
   }
-  const actions = {} as Pick<typeof import('@/server-actions/requests'), 'getMyRequests'>
+  const actions = {} as Pick<typeof import('@/server-actions/requests'), 'getMyRequests' | 'exportRequestsXlsx'>
   const dependencies: Record<string, unknown> = {
     'next/server': { NextResponse: Response }, zod: { z },
     '@/lib/attachments/policy': { MAX_ATTACHMENTS_PER_FORM: 10 },
@@ -70,6 +72,7 @@ function fixture(role: 'admin' | 'general_dept' | null, records: readonly unknow
     '@/lib/schemas/cancellation-schemas': { cancellationReasonSchema: z.string() },
     '@/lib/prisma': { default: prisma }, '@/lib/cache/user-cache': { getCurrentUser: () => user },
     '@/lib/approval-engine/current-instance': currentInstance,
+    '@/lib/request-export': { buildRequestExportRows }, xlsx: XLSX,
     '@/lib/request-rejection-state': { isAwaitingReworkAfterRejection },
     '@/lib/organization/hierarchy': { descendantUnitIds }, '@/lib/request-visibility/scope': visibility,
     '@/server-actions/requests': actions,
@@ -79,7 +82,7 @@ function fixture(role: 'admin' | 'general_dept' | null, records: readonly unknow
   const route = {} as { GET(request: { nextUrl: URL }): Promise<Response> }
   compile('src/app/api/requests/route.ts').runInNewContext({ exports: route, require })
   const get = (params: string) => route.GET({ nextUrl: new URL(`https://example.test/api/requests?${params}`) })
-  return { get, reads, getMyRequests: actions.getMyRequests }
+  return { get, reads, getMyRequests: actions.getMyRequests, exportRequestsXlsx: actions.exportRequestsXlsx }
 }
 
 test('audit picker retains every match in list order while loading only the two names', async t => {
@@ -138,6 +141,74 @@ test('only explicit summary changes the HTTP select, preserving scoped visibilit
     findRequest: async () => null,
   }, { userId: 'viewer', includeArchived: false }))
   assert.equal((filters as { AND: unknown[] }).AND.length, 6)
+})
+
+test('filtered worklist and XLSX drop only unused solutions and preserve current approvals', async t => {
+  const statuses = ['ImprovementRequest', 'SendBackToRequester', 'FinalApproval', 'Completed', 'Cancelled']
+  const rows = matches.map((row, i) => {
+    const [approved, pending] = row.approvals
+    const rejected = { ...approved, status: 'rejected', isFinalApproval: i === 2 }
+    const stale = { ...rejected, id: 'old', instance: { supersededAt: row.createdAt } }
+    return { ...row, status: statuses[i % statuses.length], approvals: [stale, i < 3 ? rejected : approved, pending] }
+  })
+  const { getMyRequests, exportRequestsXlsx, reads } = fixture('admin', rows)
+  // The fixture supplies the same matched rows to both projections.
+  const full = await getMyRequests()
+  const filters = { statuses, status: 'SentToEngineer' }
+  const filtered = await getMyRequests(filters)
+  const file = await exportRequestsXlsx(filters)
+  const sheet = XLSX.read(file.base64, { type: 'base64' }).Sheets.Requests
+  assert.deepEqual(XLSX.utils.sheet_to_json(sheet), buildRequestExportRows(full))
+  assert.deepEqual(filtered, full)
+  assert.deepEqual(Array.from(filtered.slice(0, 5), row => row.hasRejection), [true, false, true, false, false])
+  assert.ok(filtered.every(row => row.approvals.every(step => step.id !== 'old')))
+  const [before, after, exported] = reads
+  const { solutions, ...select } = before.query.select
+  assert.ok(solutions)
+  assert.deepEqual(after.query, {
+    ...before.query, select, where: { AND: [before.query.where.AND[0], { AND: [{ status: { in: statuses } }] }] },
+  })
+  assert.deepEqual(exported.query, after.query)
+  assert.ok(after.bytes < before.bytes)
+  t.diagnostic(`Filtered Prisma JSON bytes ${before.bytes} -> ${after.bytes}, solution approvals ${before.loads['solutions.approvals']} -> ${after.loads['solutions.approvals'] ?? 0}`)
+
+  for (const status of statuses) {
+    const single = fixture('admin', rows.filter(row => row.status === status))
+    await single.getMyRequests({ status })
+    await single.getMyRequests({ status, statuses: [] })
+    assert.ok(single.reads.every(read => !('solutions' in read.query.select)))
+  }
+  await getMyRequests(filters, 'followUp')
+  assert.ok(reads.at(-1)?.query.select.solutions)
+})
+
+test('mixed, absent and malformed filters retain design approvals and engineer rejection history', async () => {
+  const rejected = { ...matches[0].approvals[0], status: 'rejected' }
+  const stale = { ...rejected, instance: { supersededAt: matches[0].createdAt } }
+  const { getMyRequests, exportRequestsXlsx, reads } = fixture('admin', [
+    matches[0],
+    { ...matches[1], status: 'SentToEngineer', solutions: [{ approvals: [rejected] }] },
+    { ...matches[2], status: 'SentToEngineer', solutions: [{ approvals: [stale] }] },
+  ])
+  const full = await getMyRequests()
+  assert.equal(full[0].approvals[0].id, 'sa0')
+  assert.equal(full[1].hasRejection, true)
+  assert.equal(full[2].hasRejection, false)
+  const file = await exportRequestsXlsx({ statuses: ['SentToEngineer', 'DesignCostEstimationApproval'] })
+  assert.deepEqual(reads[1].query.select, reads[0].query.select)
+  assert.deepEqual(XLSX.utils.sheet_to_json(XLSX.read(file.base64, { type: 'base64' }).Sheets.Requests), buildRequestExportRows(full))
+  for (const filters of [
+    { statuses: [] }, { status: 'SentToEngineer' }, { status: 'DesignCostEstimationApproval' },
+    { status: 'Completed', statuses: ['Completed', 'SentToEngineer'] },
+    { statuses: ['DesignCostEstimationApproval', 'Cancelled'] }, { status: 'unknown' },
+    { statuses: ['Completed', 'unknown'] }, { statuses: [''] }, { statuses: new Array<string>(1) },
+    JSON.parse('{"status":"Completed","statuses":"Cancelled"}'),
+    JSON.parse('{"status":"Completed","statuses":null}'),
+    JSON.parse('{"statuses":["Completed",null]}'),
+  ]) {
+    assert.deepEqual(await getMyRequests(filters), full)
+    assert.deepEqual(reads.at(-1)?.query.select, reads[0].query.select)
+  }
 })
 
 test('follow-up omits only unused list fields and produces the same dashboard', async t => {
