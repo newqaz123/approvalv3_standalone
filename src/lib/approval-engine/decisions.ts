@@ -65,6 +65,7 @@ export interface ApprovalTransactionDb {
     instanceId: string | null
     expectedRequestStatus: RequestStatus
     decision?: 'approved' | 'rejected'
+    comments?: string
   }): Promise<{ count: number }>
   recordApprovalActivity(input: { approvalId: string; actorId: string; comments?: string }): Promise<void>
   countPendingApprovals(input: {
@@ -222,6 +223,7 @@ export async function advanceApprovalTransaction(
     instanceId: row.instanceId,
     expectedRequestStatus: row.requestStatus,
     decision,
+    comments: input.comments,
   })
   if (updated.count !== 1) {
     conflict()

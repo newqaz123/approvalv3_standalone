@@ -301,6 +301,7 @@ export function createPrismaApprovalTransactionDb(tx: Prisma.TransactionClient):
         approverId: input.actorId,
         status: (input.decision === 'rejected' ? 'rejected' : 'approved') as 'approved' | 'rejected',
         approvedAt: new Date(),
+        ...(input.comments ? { comments: input.comments } : {}),
       }
       const updated =
         input.phase === 'SOLUTION'
@@ -329,13 +330,6 @@ export function createPrismaApprovalTransactionDb(tx: Prisma.TransactionClient):
     async recordApprovalActivity(input) {
       if (!loaded) return
       const comments = input.comments || defaultApprovalComment(loaded)
-      if (input.comments) {
-        if (loaded.phase === 'SOLUTION') {
-          await tx.solution_approvals.update({ where: { id: input.approvalId }, data: { comments: input.comments } })
-        } else {
-          await tx.request_approvals.update({ where: { id: input.approvalId }, data: { comments: input.comments } })
-        }
-      }
       await tx.request_activities.create({
         data: {
           requestId: loaded.requestId,
