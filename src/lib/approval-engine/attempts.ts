@@ -23,11 +23,13 @@ import { resolveReportingPath } from '@/lib/organization/reporting-path'
 import type { ReportingPathRepository } from '@/lib/organization/reporting-path'
 import {
   buildNormalApprovalInstance,
+  isInsertedApprovalDocument,
   persistApprovalInstance,
   type ApprovalEngineDb,
   type ApprovalInstancePlan,
   type ApprovalInstanceTx,
   type BuildApprovalInstanceInput,
+  type InsertedApprovalDocument,
   type PhaseOrigin,
   type PhaseOriginQuery,
 } from './plan'
@@ -216,29 +218,31 @@ async function supersedeCurrentInstance(
   })
 }
 
-async function persistNormalAttempt(tx: PhaseAttemptTx, input: BuildApprovalInstanceInput): Promise<PhaseAttemptResult> {
+async function persistNormalAttempt(
+  tx: PhaseAttemptTx,
+  input: BuildApprovalInstanceInput,
+  inserted?: InsertedApprovalDocument,
+): Promise<PhaseAttemptResult> {
   const plan = await buildNormalApprovalInstance(tx, input)
-  await supersedeCurrentInstance(tx, {
-    phase: plan.phase,
-    requestId: plan.requestId,
-    solutionId: plan.solutionId,
-  })
-  const persisted = await persistApprovalInstance(tx, plan)
+  if (!isInsertedApprovalDocument(plan, inserted)) await supersedeCurrentInstance(tx, plan)
+  const persisted = await persistApprovalInstance(tx, plan, inserted)
   return toResult(persisted)
 }
 
 export async function createRequestApprovalAttempt(
   tx: PhaseAttemptTx,
   input: BuildApprovalInstanceInput,
+  inserted?: { insertedRequest: { id: string } },
 ): Promise<PhaseAttemptResult> {
-  return persistNormalAttempt(tx, { ...input, phase: 'REQUEST' })
+  return persistNormalAttempt(tx, { ...input, phase: 'REQUEST' }, inserted)
 }
 
 export async function createSolutionApprovalAttempt(
   tx: PhaseAttemptTx,
   input: BuildApprovalInstanceInput,
+  inserted?: { insertedSolution: { id: string } },
 ): Promise<PhaseAttemptResult> {
-  return persistNormalAttempt(tx, { ...input, phase: 'SOLUTION' })
+  return persistNormalAttempt(tx, { ...input, phase: 'SOLUTION' }, inserted)
 }
 
 export async function createFinalApprovalAttempt(
@@ -268,6 +272,7 @@ export async function createCustomPersonAttempt(
     orderedApproverIds: readonly string[]
     actorId: string
   },
+  inserted?: { insertedSolution: { id: string } },
 ): Promise<PhaseAttemptResult> {
   const orderedApproverIds = uniqueOrdered(input.orderedApproverIds)
   if (orderedApproverIds.length === 0) {
@@ -282,21 +287,19 @@ export async function createCustomPersonAttempt(
   const path = origin.path
   if (!path) originError('Custom attempt origin path is missing')
 
-  await supersedeCurrentInstance(tx, {
-    phase: input.phase,
-    requestId: input.requestId,
-    solutionId: input.solutionId,
-  })
-
-  const where = input.phase === 'SOLUTION'
-    ? { solutionId: input.solutionId, phase: input.phase }
-    : { requestId: input.requestId, phase: input.phase }
-  const latest = await tx.approval_instances.findFirst({
-    where,
-    orderBy: { attempt: 'desc' },
-    select: { attempt: true },
-  })
-  const attempt = (latest?.attempt ?? 0) + 1
+  let attempt = 1
+  if (!isInsertedApprovalDocument(input, inserted)) {
+    await supersedeCurrentInstance(tx, input)
+    const where = input.phase === 'SOLUTION'
+      ? { solutionId: input.solutionId, phase: input.phase }
+      : { requestId: input.requestId, phase: input.phase }
+    const latest = await tx.approval_instances.findFirst({
+      where,
+      orderBy: { attempt: 'desc' },
+      select: { attempt: true },
+    })
+    attempt = (latest?.attempt ?? 0) + 1
+  }
   const instanceData: Record<string, unknown> = {
     phase: input.phase,
     originUserId: origin.originUserId,
