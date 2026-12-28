@@ -1502,7 +1502,6 @@ export async function resubmitSolution(input: ResubmitSolutionActionInput) {
           approvals: {
             where: { status: 'rejected', OR: [...CURRENT_INSTANCE_ROW_FILTER] },
           },
-          fileAttachments: true,
         },
         orderBy: { createdAt: 'desc' },
         take: 1,
@@ -1516,7 +1515,6 @@ export async function resubmitSolution(input: ResubmitSolutionActionInput) {
         orderBy: { createdAt: 'desc' },
         take: 1,
       },
-      organizationUnit: true,
     },
   })
 
