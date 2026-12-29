@@ -62,13 +62,13 @@ import { ADMIN_RETENTION_API_EXPECTATIONS } from '../support/admin-security/admi
  *    generation, hard delete) are NEVER executed as a shortcut.
  *  - Inactive-admin denial is fully app-driven: a standby admin signs in
  *    while ACTIVE, then is deactivated through the real admin UI, so their
- *    pre-existing session must be denied by the database-backed guard.
+ *    pre-existing session must be rejected by middleware before the action.
  *
  * Denial replay contract (Astra admin-harness review, findings 4 and 5):
  *  - ALL TEN registered actions are replayed anonymously (middleware
- *    redirect, no leak) and by EVERY authenticated unauthorized persona
- *    (three non-admin personas, including a legacy row, + the inactive admin).
- *  - Every authenticated denial must carry the EXPECTED authorization-error
+ *    redirect, no leak), with the revoked standby session (307 to sign-in),
+ *    and by three active non-admin personas, including a legacy row.
+ *  - Every active non-admin denial must carry the EXPECTED authorization-error
  *    signature — HTTP 500 flight response whose dev body contains the module
  *    guard message — not merely any >= 400 status. A mutation followed by an
  *    unrelated server/render failure can no longer satisfy the checks.
@@ -220,7 +220,7 @@ async function postActionWire(context: BrowserContext, wire: ActionWireInput): P
   }
   if (wire.stateTree) headers['next-router-state-tree'] = wire.stateTree
   if (wire.nextUrl) headers['next-url'] = wire.nextUrl
-  // maxRedirects 0 keeps the middleware's anonymous redirect observable
+  // maxRedirects 0 keeps the middleware's sign-in redirect observable
   // instead of silently following it into the sign-in page. The plain-string
   // body is decoded by Next's non-multipart action path regardless of
   // content-type (verified in next/dist server action-handler).
@@ -356,11 +356,35 @@ function denialArgs(exportName: string, persona?: AdminDenialPersonaKey): readon
 const state: {
   admin?: BrowserContext
   standby?: BrowserContext
+  standbySession?: Awaited<ReturnType<BrowserContext['cookies']>>
   actionIds?: Map<string, string>
   requiredActionMapping?: readonly RequiredActionMappingEntry[]
   stateTrees: Record<string, string | null>
   wireCapture?: ActionWireCapture
 } = { stateTrees: {} }
+
+// Auth.js can expire the cookie on every denial. Restore the active snapshot
+// in the isolated standby context and check its URL-scoped jar without ever
+// passing cookie values to an assertion, attachment or storage-state file.
+async function restoreStandbySession(requestPath: string): Promise<void> {
+  const context = state.standby!
+  const session = state.standbySession!
+  await context.addCookies(session)
+  const cookies = await context.cookies(new URL(requestPath, env.baseURL).href)
+  const restored = session.every(({ name, value }) => cookies.some((c) => c.name === name && c.value === value))
+  expect(restored, `standby session must be present for ${requestPath}`).toBe(true)
+}
+
+function expectSignInDestination(location: string, callbackPath: string): void {
+  const url = new URL(location, env.baseURL)
+  // next dev can normalize 127.0.0.1 to localhost, but must keep the app port.
+  const localhost = new URL(appOrigin)
+  localhost.hostname = 'localhost'
+  expect([appOrigin, localhost.origin]).toContain(url.origin)
+  expect(url.username === '' && url.password === '' && url.hash === '').toBe(true)
+  expect(url.pathname).toBe('/sign-in')
+  expect([...url.searchParams]).toEqual([['callbackUrl', callbackPath]])
+}
 
 test.describe.configure({ mode: 'serial' })
 
@@ -445,6 +469,12 @@ test('standby admin signs in while active (session minted for the later inactive
   // Active admin CAN open admin pages right now.
   await page.goto('/admin/users')
   await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible()
+  state.standbySession = (await state.standby.cookies(env.baseURL)).filter(
+    ({ name, value }) => /^authjs\.session-token(?:\.\d+)?$/.test(name) && value.length > 0
+  )
+  expect(state.standbySession.length, 'active standby must have an Auth.js session').toBeGreaterThan(0)
+  // Prevent background requests from racing the later cookie restores.
+  await page.close()
 })
 
 // ---------------------------------------------------------------------------
@@ -698,9 +728,10 @@ test('unauthorized personas: all ten guarded action POSTs are denied with the gu
   }
 })
 
-test('inactive-admin session (deactivated through the real UI): all ten guarded action POSTs are denied with the guard signature', async () => {
+test('inactive-admin session (deactivated through the real UI): all ten action POSTs redirect to sign-in', async () => {
   const context = state.standby!
   for (const spec of ADMIN_GUARDED_ACTION_EXPORTS) {
+    await restoreStandbySession(spec.pagePath)
     const response = await postActionWire(context, {
       path: spec.pagePath,
       actionId: findActionId(state.actionIds!, spec.file, spec.exportName),
@@ -708,21 +739,22 @@ test('inactive-admin session (deactivated through the real UI): all ten guarded 
       stateTree: state.stateTrees[spec.pagePath] ?? null,
       nextUrl: spec.pagePath,
     })
-    const body = await expectDeniedByGuard(response, 'inactive-admin', spec)
-    // Shared read-body leak checks apply to the inactive admin too (Astra
-    // finding 4: the original loop checked only status/header).
-    if (spec.capture === 'constructed') {
-      expectNoFixtureLeaks('inactive-admin', spec.exportName, body)
-    }
+    const label = `inactive-admin ${spec.exportName}`
+    expect(response.status(), `${label} must be redirected by middleware`).toBe(307)
+    await assertActionNotFoundHeaderAbsent(response, label)
+    expectSignInDestination(response.headers().location ?? '', spec.pagePath)
+    expectNoFixtureLeaks('inactive-admin', spec.exportName, await response.text())
   }
-  // Page-level: the deactivated admin's session still passes middleware
-  // (valid JWT) and the admin layout (role-only check), but the page's own
-  // data loading calls getUsers(), whose guard must throw — so no user rows
-  // may render for this session.
-  const page = context.pages()[0]
+  const page = await context.newPage()
+  await restoreStandbySession('/admin/users')
   await page.goto('/admin/users')
+  expectSignInDestination(page.url(), '/admin/users')
+  await expect(page.locator('#email')).toBeVisible()
+  await expect(page.locator('#password')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(page.locator('tr', { hasText: EMAILS['user-target'] })).toHaveCount(0)
   await expect(page.locator('tr', { hasText: EMAILS['user-general'] })).toHaveCount(0)
+  await page.close()
 })
 
 // ---------------------------------------------------------------------------
@@ -749,6 +781,7 @@ test('retention admin APIs: unauthorized personas denied; authorized controls pa
   try {
     for (const entry of unauthorized) {
       for (const apiPath of ['/api/admin/retention/backup', '/api/admin/retention/hard-delete']) {
+        if (entry.label === 'inactive-admin') await restoreStandbySession(apiPath)
         const response = await entry.context.request.post(apiPath, {
           data: JSON.stringify({ requestIds: [fixture.request.id] }),
           headers: { 'content-type': 'application/json' },
