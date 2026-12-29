@@ -20,6 +20,7 @@ import {
   expectMyActionItemRow,
   expectNoMyActionItem,
   expectRequestRowStatus,
+  openRequestByTitle,
   requireBusinessEnv,
   signIn,
   signedInSegment as signedInSegmentFor,
@@ -44,10 +45,8 @@ import {
  * Product seams exercised (verified in source, no production edits):
  *  - approve/reject run through the race-safe conditional-update transaction
  *    (src/lib/approval-engine/decisions.ts advanceApprovalAtomically /
- *    rejectRequest's guarded updateMany); a losing decision throws
- *    RequestStatusConflictError which the request modal router surfaces as
- *    the "An error occurred while approving"/"…rejecting" toast — never a
- *    success toast;
+ *    rejectRequest's guarded updateMany). The router's generic error toast
+ *    alone cannot identify a server-side RequestStatusConflictError;
  *  - the Final trigger's "Start Final Approval" is guarded client-side by
  *    the router's isSubmitting latch; a genuine double dispatch must still
  *    produce exactly ONE transition server-side.
@@ -423,6 +422,7 @@ test.describe('route configuration: all-defaults', () => {
   test('T15C approve vs reject race — one decision wins, the loser is denied', async ({ browser }) => {
     test.setTimeout(600_000)
     const title = uniqueBusinessTitle('T15C')
+    const rejectionReason = 'T15C racing rejection: budget detail missing.'
 
     await signedInSegment(
       browser,
@@ -442,7 +442,10 @@ test.describe('route configuration: all-defaults', () => {
         if (staged === 2) resolve()
       }
     })
-    let approveWon: boolean | null = null
+    const outcomes: Record<'approve' | 'reject', 'success' | 'error' | 'none'> = {
+      approve: 'none',
+      reject: 'none',
+    }
 
     await Promise.all([
       withRecordedContext(
@@ -459,7 +462,7 @@ test.describe('route configuration: all-defaults', () => {
             page.getByText('Approved successfully').waitFor({ timeout: 30_000 }).then(() => 'success' as const),
             page.getByText('An error occurred while approving').waitFor({ timeout: 30_000 }).then(() => 'error' as const),
           ])
-          if (outcome === 'success') approveWon = true
+          outcomes.approve = outcome
           return { notes: `Approve-side race outcome: ${outcome}` }
         },
       ),
@@ -469,7 +472,7 @@ test.describe('route configuration: all-defaults', () => {
         { scenario: SCENARIO_IDS.T15C, phase: 'race-reject-side', actor: 'secondApprover' },
         async ({ page }) => {
           await signIn(page, BUSINESS_ACTOR_EMAILS.secondApprover, env.e2ePassword)
-          await stageRejectDialog(page, title, 'T15C racing rejection: budget detail missing.')
+          await stageRejectDialog(page, title, rejectionReason)
           barrierRelease()
           await bothStaged
           await page.getByRole('button', { name: 'Confirm Rejection' }).click()
@@ -477,17 +480,18 @@ test.describe('route configuration: all-defaults', () => {
             page.getByText('Rejected successfully').waitFor({ timeout: 30_000 }).then(() => 'success' as const),
             page.getByText('An error occurred while rejecting').waitFor({ timeout: 30_000 }).then(() => 'error' as const),
           ])
-          if (outcome === 'success') approveWon = false
+          outcomes.reject = outcome
           return { notes: `Reject-side race outcome: ${outcome}` }
         },
       ),
     ])
 
-    // The winner is recorded at runtime; the post-state must match it and the
-    // loser must have seen a conflict, never a success.
-    expect(approveWon, 'exactly one side must have won the race').not.toBeNull()
+    expect(
+      Object.values(outcomes).sort(),
+      `expected one success and one error toast across both sides (got ${JSON.stringify(outcomes)})`,
+    ).toEqual(['error', 'success'])
 
-    if (approveWon) {
+    if (outcomes.approve === 'success') {
       await signedInSegment(
         browser,
         { scenario: SCENARIO_IDS.T15C, phase: 'verify-approve-won', actor: 'sectionManagerP' },
@@ -495,7 +499,7 @@ test.describe('route configuration: all-defaults', () => {
         async ({ page, checkpoint }) => {
           await expectMyActionItemRow(page, title)
           await checkpoint(`${slug(SCENARIO_IDS.T15C)}-approve-won-step2-live`)
-          return { notes: 'Approve won the race: exactly one step advanced; the rejection was denied with a conflict' }
+          return { notes: 'Approval won and advanced to step 2. The reject side showed an error toast.' }
         },
       )
     } else {
@@ -504,15 +508,16 @@ test.describe('route configuration: all-defaults', () => {
         { scenario: SCENARIO_IDS.T15C, phase: 'verify-reject-won', actor: 'requesterA' },
         BUSINESS_ACTOR_EMAILS.requesterA,
         async ({ page, checkpoint }) => {
-          const dialog = page.getByRole('dialog')
-          await page.goto('/requests')
-          const row = page.getByRole('row', { name: new RegExp(`Open request ${title}`) })
-          await expect(row).toBeVisible({ timeout: 30_000 })
-          await row.click()
-          await expect(dialog.getByRole('heading', { name: 'Loading request' })).toHaveCount(0, { timeout: 20_000 })
-          await expect(dialog.getByRole('heading', { name: 'Rejected Request' })).toBeVisible({ timeout: 20_000 })
+          const dialog = await openRequestByTitle(page, title)
+          await expect(dialog.getByRole('heading', { name: 'Resubmit Request', exact: true })).toBeVisible({ timeout: 20_000 })
+          await expect(dialog.getByRole('heading', { name: 'Request Was Rejected', exact: true })).toBeVisible()
+          await expect(dialog.getByText(`“${rejectionReason}”`, { exact: true })).toBeVisible()
+          await expect(dialog.locator('#title')).toHaveValue(title)
+          const resubmit = dialog.getByRole('button', { name: 'Resubmit Request', exact: true })
+          await expect(resubmit).toBeVisible()
+          await expect(resubmit).toBeEnabled()
           await checkpoint(`${slug(SCENARIO_IDS.T15C)}-reject-won`)
-          return { notes: 'Reject won the race: the request returned for revision; the approval was denied with a conflict' }
+          return { notes: 'Rejection won and the requester can revise the request. The approve side showed an error toast.' }
         },
       )
     }
