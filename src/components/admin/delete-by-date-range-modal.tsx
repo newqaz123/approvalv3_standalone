@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Filter, AlertTriangle, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -31,12 +31,20 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [confirmText, setConfirmText] = useState('')
-  const [preview, setPreview] = useState<{ count: number; requests: any[] } | null>(null)
+  const previewVersion = useRef(0)
+  const [preview, setPreview] = useState<{
+    dateFrom: string
+    dateTo: string
+    count: number
+    requests: NonNullable<Awaited<ReturnType<typeof previewDeleteByDateRange>>['requests']>
+  } | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
 
   // Reset state when dialog closes
   useEffect(() => {
     if (!open) {
+      previewVersion.current++
+      setIsPreviewing(false)
       setPreview(null)
       setShowConfirm(false)
       setConfirmText('')
@@ -46,21 +54,27 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
 
   const handlePreview = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isPreviewing) return
     setError(null)
     setPreview(null)
+    setConfirmText('')
 
-    if (!dateFrom || !dateTo) {
+    if (!dateFrom || !dateTo || dateFrom > dateTo) {
       setError(t('admin.selectDateRange'))
       return
     }
 
     setIsPreviewing(true)
+    const version = ++previewVersion.current
 
     try {
       const result = await previewDeleteByDateRange({ dateFrom, dateTo })
+      if (version !== previewVersion.current) return
 
       if (result.success) {
         setPreview({
+          dateFrom,
+          dateTo,
           count: result.count || 0,
           requests: result.requests || [],
         })
@@ -69,14 +83,15 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
         setError(t('admin.previewRequestsFailed'))
       }
     } catch (err) {
-      setError(t('admin.previewRequestsError'))
+      if (version === previewVersion.current) setError(t('admin.previewRequestsError'))
     } finally {
-      setIsPreviewing(false)
+      if (version === previewVersion.current) setIsPreviewing(false)
     }
   }
 
   const handleDelete = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmitting || !preview?.requests.length) return
     setError(null)
 
     if (confirmText !== 'PERMANENTLY DELETE') {
@@ -89,8 +104,9 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
     try {
       const result = await permanentlyDeleteRequests({
         mode: 'date_range',
-        dateFrom,
-        dateTo,
+        dateFrom: preview.dateFrom,
+        dateTo: preview.dateTo,
+        previewIds: preview.requests.map(request => request.id),
       })
 
       if (result.success) {
@@ -107,7 +123,7 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { if (!isSubmitting) setOpen(next) }}>
       <DialogTrigger asChild>
         <Button variant="destructive" size="sm">
           <Filter className="h-4 w-4 mr-1" />
@@ -135,10 +151,11 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
           <form onSubmit={handlePreview} className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="dateFrom">{t('admin.fromDate')}</Label>
+                <Label htmlFor="dateFrom">{t('admin.fromDate')} (UTC)</Label>
                 <input
                   id="dateFrom"
                   type="date"
+                  disabled={isPreviewing}
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
                   className="w-full px-3 py-2 border rounded-md"
@@ -147,10 +164,12 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="dateTo">{t('admin.toDate')}</Label>
+                <Label htmlFor="dateTo">{t('admin.toDate')} (UTC)</Label>
                 <input
                   id="dateTo"
                   type="date"
+                  min={dateFrom}
+                  disabled={isPreviewing}
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
                   className="w-full px-3 py-2 border rounded-md"
@@ -200,6 +219,7 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
               <h3 className="font-semibold text-blue-900 mb-2">
                 {t('admin.foundToDelete', { count: preview?.count || 0 })}
               </h3>
+              <p className="text-sm mb-2">{preview?.dateFrom} – {preview?.dateTo} UTC</p>
               <div className="max-h-60 overflow-y-auto space-y-2">
                 {preview?.requests.map((request, index) => (
                   <div key={request.id} className="text-sm bg-white p-2 rounded border">
@@ -208,7 +228,7 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
                       {t('admin.requesterLabel')} {request.requester.name} ({request.requester.email})
                     </p>
                     <p className="text-xs text-gray-600">
-                      {t('admin.deletedAtLabel')} {new Date(request.deletedAt).toLocaleString()}
+                      {t('admin.deletedAtLabel')} {request.deletedAt?.toLocaleString(undefined, { timeZone: 'UTC', timeZoneName: 'short' })}
                     </p>
                   </div>
                 ))}
@@ -248,7 +268,12 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setShowConfirm(false)}
+                onClick={() => {
+                  setPreview(null)
+                  setShowConfirm(false)
+                  setConfirmText('')
+                  setError(null)
+                }}
                 disabled={isSubmitting}
               >
                 {t('admin.back')}
@@ -256,7 +281,7 @@ export function DeleteByDateRangeModal({ count }: DeleteByDateRangeModalProps) {
               <Button
                 type="submit"
                 variant="destructive"
-                disabled={isSubmitting || confirmText !== 'PERMANENTLY DELETE'}
+                disabled={isSubmitting || !preview?.requests.length || confirmText !== 'PERMANENTLY DELETE'}
               >
                 {isSubmitting ? t('admin.deleting') : t('admin.deleteRangeCount', { count: preview?.count || 0 })}
               </Button>

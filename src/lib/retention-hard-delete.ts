@@ -40,9 +40,14 @@ export type HardDeleteArchivedRequestsDeps = {
 async function deleteArchivedRequestsTransaction(requestIds: string[]): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SET LOCAL app.bypass_audit = 'true'`
-    await tx.requests.deleteMany({
-      where: { id: { in: requestIds }, isArchived: true },
+    const result = await tx.requests.deleteMany({
+      where: { id: { in: requestIds }, isArchived: true, isDeleted: false },
     })
+    // File paths came from the earlier selection. A partial match would leave
+    // us unable to tell which paths still belong to a surviving request.
+    if (result.count !== requestIds.length) {
+      throw new Error('Archived request selection changed during deletion')
+    }
   })
 }
 
@@ -78,7 +83,7 @@ export async function hardDeleteArchivedRequests(
 
   const rows = await deps.findArchivedRequests(ids)
 
-  if (rows.length === 0) {
+  if (rows.length !== ids.length) {
     return { success: false, error: 'Only archived requests can be hard-deleted' }
   }
 

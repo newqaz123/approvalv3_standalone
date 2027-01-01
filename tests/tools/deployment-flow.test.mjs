@@ -454,34 +454,65 @@ test('rollback aborts before retagging when canonical backup fails', async () =>
   assert.doesNotMatch(log, /docker tag approval-app| up -d /)
 })
 
-test('restore fallback starts and uses only explicit production compose when containers are absent', async () => {
-  const fixture = await installRollbackFixture(true)
-  await writeFile(join(fixture.project, 'backup.sql'), 'PostgreSQL database dump\n')
-  await writeFile(join(fixture.bin, 'docker'), `#!/bin/sh
+const restoreDump = `-- PostgreSQL database dump
+CREATE TABLE public.users (id int);
+CREATE TABLE public.requests (id int);
+CREATE TABLE public.solutions (id int);
+CREATE TABLE public.file_attachments (id int);
+-- PostgreSQL database dump complete
+`
+
+async function restoreFixture(t, packaged = false) {
+  const fixture = await installRollbackFixture(packaged)
+  t.after(() => rm(fixture.fixture, { recursive: true, force: true }))
+  const { project, scriptDir, bin, log } = fixture
+  const backup = join(project, 'backup.sql')
+  const uploads = join(project, 'backup files.tar.gz')
+  const volume = join(project, 'test-volume')
+  await mkdir(volume)
+  await mkdir(join(project, 'tools/lib'), { recursive: true })
+  await copyFile(join(root, 'tools/lib/env.mjs'), join(project, 'tools/lib/env.mjs'))
+  await writeFile(join(project, '.env.production'), 'POSTGRES_USER=test_admin\nPOSTGRES_DB=test_db\n')
+  await writeFile(backup, restoreDump)
+  await writeFile(log, '')
+  await writeFile(join(bin, 'docker'), `#!/bin/bash
+set -eu
 printf 'docker %s\\n' "$*" >>"$COMMAND_LOG"
 case "$1" in
-  compose)
-    [ "\${2:-}" = version ] && exit 0
+  ps) if [ "$RUNNING" = yes ]; then printf 'approval-db\\napproval-app\\n'; fi ;;
+  inspect) if [ "$RUNNING" = yes ]; then echo 'test_uploads /app/uploads'; else exit 1; fi ;;
+  volume)
+    if [ "$2" = ls ]; then printf '%s\\n' "$VOLUMES"; else test "$3" = test_uploads && test "$FAIL" != volume; fi ;;
+  run)
+    [[ "$*" = *'-v test_uploads:/data -w /data '* ]] || exit 60
+    while [ "$1" != sh ]; do shift; done
+    cd "$TEST_VOLUME"
+    exec "$@" ;;
+  compose|exec)
     case " $* " in
-      *' config --volumes '*) printf 'uploads_data\\n'; exit 0 ;;
-      *' ps '*) exit 1 ;;
-      *' up -d db '*) exit 0 ;;
-      *' exec -T db '*) exit 0 ;;
-      *' restart app '*) exit 0 ;;
-    esac
-    exit 0
-    ;;
-  ps) exit 0 ;;
-  volume) printf 'uploads_data\\n'; exit 0 ;;
+      *' psql '*)
+        cat > "$COMMAND_LOG.sql"
+        grep -q 'ALTER TABLE pg_temp.restore_guard' "$COMMAND_LOG.sql"
+        echo 1
+        case " $* " in
+          *' -d test_db '*) test "$FAIL" != live ;;
+          *) test "$FAIL" != trial ;;
+        esac ;;
+    esac ;;
 esac
-exit 0
 `)
-  await chmod(join(fixture.bin, 'docker'), 0o755)
-  const result = runScript(join(fixture.scriptDir, 'restore.sh'), [join(fixture.project, 'backup.sql')], {
-    PATH: `${fixture.bin}:${process.env.PATH}`,
-    COMMAND_LOG: fixture.log,
-    RESTORE_WAIT_SECONDS: '0',
-  }, root, 'yes\n')
+  return {
+    backup, uploads, volume, log,
+    run: (args = [], env = {}) => runScript(join(scriptDir, 'restore.sh'), [backup, ...args], {
+      PATH: `${bin}:${process.env.PATH}`, COMMAND_LOG: log, RESTORE_WAIT_SECONDS: '0',
+      TEST_VOLUME: volume, VOLUMES: 'test_uploads', RUNNING: 'yes', FAIL: '', ...env,
+    }, root, 'yes\n'),
+  }
+}
+
+test('restore fallback starts and uses only explicit production compose when containers are absent', async t => {
+  const fixture = await restoreFixture(t, true)
+  const result = fixture.run([], { RUNNING: 'no' })
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
   const log = await readFile(fixture.log, 'utf8')
   assert.match(log, /docker compose -p approval-app --env-file .*\.env\.production -f .*docker-compose\.prod\.yml up -d db/)
@@ -489,6 +520,76 @@ exit 0
   assert.match(log, /docker compose -p approval-app --env-file .*\.env\.production -f .*docker-compose\.prod\.yml restart app/)
   assert.doesNotMatch(log, /docker-compose\.yml/)
 })
+
+test('restore refuses a truncated dump, a reconnect or unreadable uploads before starting a restore', async t => {
+  const { backup, uploads, run, log } = await restoreFixture(t)
+  for (const invalid of ['-- PostgreSQL database dump\n', '\\connect another_db\n' + restoreDump]) {
+    await writeFile(backup, invalid)
+    assert.notEqual(run().status, 0)
+  }
+  await writeFile(backup, restoreDump)
+  assert.notEqual(run([uploads]).status, 0)
+  await writeFile(uploads, 'not a gzip stream')
+  assert.notEqual(run([uploads]).status, 0)
+  assert.equal(await read(log), '')
+})
+
+test('a failed trial drops only the temporary database and never resets the target', async t => {
+  const { run, log } = await restoreFixture(t)
+  const result = run([], { FAIL: 'trial' })
+  assert.notEqual(result.status, 0)
+  const commands = await read(log)
+  assert.match(commands, /createdb -U test_admin --template=template0 approval_restore_/)
+  assert.match(commands, /psql .* -d approval_restore_.*ON_ERROR_STOP=1 .*--single-transaction/)
+  assert.match(commands, /dropdb -U test_admin approval_restore_/)
+  assert.doesNotMatch(commands, /-d test_db |drop schema|restart/)
+  assert.doesNotMatch(result.stdout, /Restore Complete/)
+})
+
+test('restore refuses ambiguous volumes and extraction errors without replacing existing data', async t => {
+  const { volume, uploads, run, log } = await restoreFixture(t)
+  await writeFile(join(volume, 'old'), 'old')
+  await writeFile(uploads, execFileSync('gzip', ['-c'], { input: 'invalid tar' }))
+  const ambiguous = run([uploads], { RUNNING: 'no', VOLUMES: 'test_uploads\nother_uploads' })
+  assert.notEqual(ambiguous.status, 0)
+  assert.match(ambiguous.stderr, /unique named uploads volume/)
+  assert.match(await read(log), /label=com.docker.compose.project=approval-app .*label=com.docker.compose.volume=uploads_data/)
+  assert.doesNotMatch(await read(log), /docker run |createdb/)
+  assert.notEqual(run([uploads], { FAIL: 'volume' }).status, 0)
+  assert.match(await read(log), /docker volume inspect test_uploads/)
+  assert.doesNotMatch(await read(log), /docker run |drop schema|restart/)
+  assert.notEqual(run([uploads]).status, 0)
+  assert.match(await read(log), /docker run .*test_uploads:\/data/)
+  assert.doesNotMatch(await read(log), /drop schema|restart/)
+  assert.deepEqual(await readdir(volume), ['old'])
+})
+
+for (const fail of ['live', '']) {
+  test(`restore ${fail ? 'undoes' : 'commits'} the uploads swap with the SQL transaction`, async t => {
+    const { volume, uploads, run, log } = await restoreFixture(t)
+    const incoming = join(volume, '..', 'incoming')
+    await mkdir(incoming)
+    await writeFile(join(incoming, '.hidden'), 'new')
+    await writeFile(join(incoming, 'new'), 'backup')
+    await writeFile(join(volume, '.hidden'), 'old')
+    await writeFile(join(volume, 'old'), 'existing')
+    execFileSync('tar', ['-czf', uploads, '-C', incoming, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
+    const result = run([uploads], { FAIL: fail })
+    const commands = await read(log)
+    assert.match(commands, /docker exec -i approval-db psql .* -U test_admin -d test_db -v ON_ERROR_STOP=1 --single-transaction .* -c drop schema public cascade; create schema public; -f - -c SELECT finished/)
+    assert.equal(await read(join(volume, '.hidden')), fail ? 'old' : 'new')
+    assert.deepEqual((await readdir(volume)).sort(), ['.hidden', fail ? 'old' : 'new'])
+    if (fail) {
+      assert.notEqual(result.status, 0)
+      assert.doesNotMatch(commands, /docker restart/)
+      assert.doesNotMatch(result.stdout, /Restore Complete/)
+    } else {
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(commands, /docker restart approval-app/)
+      assert.match(result.stdout, /Restored users: 1/)
+    }
+  })
+}
 
 test('fake command deployment uses pinned compose and running image inspection', async () => {
   const fixture = await fakeBin()

@@ -260,5 +260,17 @@ and run the matching previous release. The [packaged restore script](../scripts/
 is destructive and can restart the app; rehearse the sequence with the previous
 images and keep all writers isolated. For disconnected recovery, stage and verify
 any required local images or approved restore tooling in advance (the uploads
-restore helper uses `alpine:latest`, which is not bundled). Confirm the restored
-migration history, data, attachments, and app health before reopening traffic.
+restore helper requires a local `alpine:latest`, which is not bundled).
+
+Use only a trusted plain dump and matching archive from the backup script. Check
+their recorded hashes and confirm the database name and uploads volume shown
+by the restore prompt. The database role needs `CREATEDB` for a temporary test
+restore. Allow room for copies of the backup files on the host, a second database
+on the database volume, and both uploads trees on the uploads volume.
+
+The script stages uploads and saves the previous files under `.approval-restore`
+until the database transaction succeeds. A SQL failure rolls back the transaction
+and restores the previous files. A host crash or lost connection can interrupt
+that sequence. Keep writers isolated, verify which database committed and inspect
+`.approval-restore/previous` before retrying. Confirm the restored migration
+history, data, attachments, and app health before reopening traffic.
