@@ -9,7 +9,8 @@
 #   ./restore.sh backups/db_20260214_120000.sql backups/uploads_20260214_120000.tar.gz
 # ==============================================
 
-set -e  # Exit on error
+set -eo pipefail
+umask 077
 
 # Colors for output
 RED='\033[0;31m'
@@ -35,48 +36,81 @@ APP_CONTAINER="${APP_CONTAINER:-approval-app}"
 POSTGRES_USER_VALUE="${POSTGRES_USER:-postgres}"
 POSTGRES_DB_VALUE="${POSTGRES_DB:-app_db}"
 
-compose_prod() {
-    if docker compose version >/dev/null 2>&1; then
-        docker compose -p approval-app --env-file "$ENV_FILE" -f "$PROD_COMPOSE_FILE" "$@"
-    elif command -v docker-compose >/dev/null 2>&1; then
-        docker-compose -p approval-app --env-file "$ENV_FILE" -f "$PROD_COMPOSE_FILE" "$@"
+# Resolve production Compose settings and database identity the same way as deployment.
+DEPLOY_ROOT="$PROJECT_ROOT"
+source "$PROJECT_ROOT/scripts/lib/deploy-common.sh"
+
+db_exec() {
+    if [ "$USE_DB_CONTAINER" = yes ]; then
+        docker exec -i "$DB_CONTAINER" "$@"
     else
-        echo 'Docker Compose is not installed' >&2
+        compose_prod exec -T db "$@"
+    fi
+}
+
+resolve_uploads_volume() {
+    local mounts volume
+    if mounts="$(docker inspect --type container -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}' "$APP_CONTAINER" 2>/dev/null)"; then
+        volume="$(printf '%s\n' "$mounts" | awk '$2 == "/app/uploads" || $2 == "/app/public/uploads" {print $1}')"
+    else
+        volume="$(docker volume ls --filter label=com.docker.compose.project=approval-app \
+            --filter label=com.docker.compose.volume=uploads_data --format '{{.Name}}')" || return 1
+    fi
+    if [[ ! "$volume" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+        echo "Cannot identify a unique named uploads volume for approval-app" >&2
         return 1
     fi
+    printf '%s\n' "$volume"
 }
 
-# Resolve the actual Docker volume name that backs the uploads mount. Prefers
-# the declared `uploads_data` name; otherwise falls back to the project-prefixed
-# volume (e.g. <project>_uploads_data) discovered through `docker compose
-# config --volumes` and `docker volume ls`. The existing volume is never
-# recreated or renamed.
-resolve_uploads_volume() {
-    local declared resolved
-    declared="$(compose_prod config --volumes 2>/dev/null | grep -x 'uploads_data' | head -n1)"
-    if [ -n "$declared" ] && docker volume ls --format '{{.Name}}' 2>/dev/null | grep -qx "$declared"; then
-        printf '%s\n' "$declared"
-        return 0
-    fi
-    resolved="$(docker volume ls --format '{{.Name}}' 2>/dev/null | grep -Ex '([A-Za-z0-9][A-Za-z0-9_.-]*_)?uploads_data' | head -n1)"
-    if [ -n "$resolved" ]; then
-        printf '%s\n' "$resolved"
-    else
-        printf '%s\n' 'uploads_data'
-    fi
+# Stage on the same filesystem so cutover and rollback use renames. A previous
+# interrupted restore must be recovered before another one can claim this path.
+uploads_step() {
+    # Docker would otherwise create an empty volume if the selected one vanished.
+    docker volume inspect "$UPLOADS_VOLUME" >/dev/null || return 1
+    docker run --rm --pull=never -i -v "$UPLOADS_VOLUME:/data" -w /data alpine:latest sh -ec '
+        stage=.approval-restore
+        move_files() {
+            for item in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+                [ -e "$item" ] || [ -L "$item" ] || continue
+                [ "$item" != "./$stage" ] || continue
+                mv "$item" "$2/"
+            done
+        }
+        case "$1" in
+            stage)
+                mkdir -m 700 "$stage"
+                trap "rm -rf $stage" EXIT
+                mkdir "$stage/incoming" "$stage/previous"
+                tar -xzf - -C "$stage/incoming"
+                [ ! -e "$stage/incoming/$stage" ] && [ ! -L "$stage/incoming/$stage" ] || exit 1
+                trap - EXIT
+                ;;
+            activate)
+                move_files . "$stage/previous"
+                mkdir "$stage/activating"
+                move_files "$stage/incoming" .
+                ;;
+            rollback)
+                if [ -d "$stage/activating" ]; then
+                    move_files . "$stage/incoming"
+                fi
+                move_files "$stage/previous" .
+                rm -rf "$stage"
+                ;;
+            finish) rm -rf "$stage" ;;
+        esac
+    ' sh "$1"
 }
 
-# Resolve the uploads path inside a running app container. Prefers the private
-# /app/uploads mount and falls back to the legacy public path only while a
-# pre-migration image is still running (transition period).
-resolve_uploads_path_in_container() {
-    if docker exec "$APP_CONTAINER" test -d /app/uploads 2>/dev/null; then
-        printf '%s\n' '/app/uploads'
-    elif docker exec "$APP_CONTAINER" test -d /app/public/uploads 2>/dev/null; then
-        printf '%s\n' '/app/public/uploads'
-    else
-        printf '%s\n' '/app/uploads'
+cleanup() {
+    if [ "$UPLOADS_STAGED" = yes ]; then
+        uploads_step rollback </dev/null || echo "Uploads rollback failed. Keep writers stopped and recover .approval-restore on $UPLOADS_VOLUME." >&2
     fi
+    if [ "$TRIAL_CREATED" = yes ]; then
+        db_exec dropdb -U "$POSTGRES_USER_VALUE" "$TRIAL_DB" || echo "Could not remove temporary database $TRIAL_DB" >&2
+    fi
+    rm -rf "$WORK_DIR"
 }
 
 # Check arguments
@@ -105,7 +139,7 @@ if [ $# -eq 0 ]; then
 fi
 
 DB_BACKUP="$1"
-UPLOADS_BACKUP="$2"
+UPLOADS_BACKUP="${2:-}"
 
 echo "============================================"
 echo "  Approval App - Restore"
@@ -119,14 +153,46 @@ if [ ! -f "$DB_BACKUP" ]; then
 fi
 
 echo -e "${BLUE}[1/4]${NC} Validating database backup: $DB_BACKUP"
-if ! grep -q "PostgreSQL database dump" "$DB_BACKUP" 2>/dev/null; then
-    echo -e "${RED}✗ ERROR: Invalid PostgreSQL dump file${NC}"
+if [ -f "$ENV_FILE" ]; then
+    identity="$(postgres_identity)"
+    POSTGRES_USER_VALUE="${identity%%$'\n'*}"
+    POSTGRES_DB_VALUE="${identity#*$'\n'}"
+elif [[ "$POSTGRES_DB_VALUE" == *=* || "$POSTGRES_DB_VALUE" == postgres://* || "$POSTGRES_DB_VALUE" == postgresql://* ]]; then
+    echo 'POSTGRES_DB must be a literal database name' >&2
     exit 1
 fi
-echo -e "${GREEN}✓ Database backup valid${NC}"
+
+TRIAL_CREATED=no
+UPLOADS_STAGED=no
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/approval-restore.XXXXXXXX")"
+trap cleanup EXIT
+
+# Rehearse and restore exactly the same plain pg_dump bytes from backup.sh.
+cat <"$DB_BACKUP" >"$WORK_DIR/backup.sql"
+if ! grep -qx -- '-- PostgreSQL database dump' "$WORK_DIR/backup.sql" ||
+   ! grep -qx -- '-- PostgreSQL database dump complete' "$WORK_DIR/backup.sql" ||
+   grep -Eiq '^[[:space:]]*\\(connect|c)[[:space:]]' "$WORK_DIR/backup.sql"; then
+    echo "Expected a complete plain PostgreSQL dump without reconnects" >&2
+    exit 1
+fi
+# The guard disappears on an early commit. Only a complete stdin stream adds
+# the column checked by the final command, even if Docker closes stdin early.
+printf '\nALTER TABLE pg_temp.restore_guard ADD COLUMN finished boolean;\n' >>"$WORK_DIR/backup.sql"
+if [ -n "$UPLOADS_BACKUP" ]; then
+    if [ ! -s "$UPLOADS_BACKUP" ] || [ ! -f "$UPLOADS_BACKUP" ]; then
+        echo "Uploads backup file missing or empty: $UPLOADS_BACKUP" >&2
+        exit 1
+    fi
+    cat <"$UPLOADS_BACKUP" >"$WORK_DIR/uploads.tar.gz"
+    gzip -t <"$WORK_DIR/uploads.tar.gz"
+    UPLOADS_VOLUME="$(resolve_uploads_volume)"
+    echo "Uploads volume to replace: $UPLOADS_VOLUME"
+fi
 
 # Start only the production database when its container is absent.
-if ! docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
+USE_DB_CONTAINER=yes
+if ! docker ps --format '{{.Names}}' | grep -Fx "$DB_CONTAINER" >/dev/null; then
+    USE_DB_CONTAINER=no
     echo -e "${YELLOW}⚠ WARNING: The database container is not running${NC}"
     echo "Starting the production database for restore..."
     compose_prod up -d db
@@ -137,7 +203,7 @@ fi
 # ==============================================
 # Confirmation Prompt
 # ==============================================
-echo -e "${YELLOW}⚠ WARNING: This will REPLACE the current database!${NC}"
+echo -e "${YELLOW}⚠ WARNING: This will REPLACE database $POSTGRES_DB_VALUE as $POSTGRES_USER_VALUE. Keep writers stopped!${NC}"
 echo ""
 read -p "Are you sure you want to restore from $DB_BACKUP? (yes/no): " -r
 echo ""
@@ -150,73 +216,50 @@ fi
 # ==============================================
 # 1. Restore Database
 # ==============================================
-echo -e "${BLUE}[2/4]${NC} Restoring database..."
+echo -e "${BLUE}[2/4]${NC} Checking the backup in a temporary database..."
+TRIAL_DB="approval_restore_$$_$RANDOM"
+db_exec createdb -U "$POSTGRES_USER_VALUE" --template=template0 "$TRIAL_DB"
+TRIAL_CREATED=yes
 
-if docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
-    docker exec -i "$DB_CONTAINER" psql -U "$POSTGRES_USER_VALUE" -d "$POSTGRES_DB_VALUE" -c 'drop schema public cascade; create schema public;'
-    docker exec -i "$DB_CONTAINER" psql -U "$POSTGRES_USER_VALUE" -d "$POSTGRES_DB_VALUE" < "$DB_BACKUP"
-else
-    compose_prod exec -T db psql -U "$POSTGRES_USER_VALUE" -d "$POSTGRES_DB_VALUE" -c 'drop schema public cascade; create schema public;'
-    compose_prod exec -T db psql -U "$POSTGRES_USER_VALUE" -d "$POSTGRES_DB_VALUE" < "$DB_BACKUP"
-fi
+# pg_dump resets search_path. Verify the application tables inside the same
+# transaction as the import, so a missing table also rolls back the schema drop.
+VERIFY_SQL='SELECT finished FROM pg_temp.restore_guard LIMIT 0;
+SELECT id FROM public.requests LIMIT 0;
+SELECT id FROM public.solutions LIMIT 0;
+SELECT id FROM public.file_attachments LIMIT 0;
+SELECT count(*) FROM public.users;'
+restore_database() {
+    local target="$1"
+    shift
+    db_exec psql -X -qAt -U "$POSTGRES_USER_VALUE" -d "$target" -v ON_ERROR_STOP=1 \
+        --single-transaction -c 'CREATE TEMP TABLE restore_guard () ON COMMIT DROP;' \
+        "$@" -f - -c "$VERIFY_SQL" <"$WORK_DIR/backup.sql" | tail -n 1
+}
 
-if [ $? -eq 0 ]; then
-    echo -e "${GREEN}✓ Database restored successfully${NC}"
-else
-    echo -e "${RED}✗ ERROR: Database restore failed${NC}"
+trial_users="$(restore_database "$TRIAL_DB")"
+if [[ ! "$trial_users" =~ ^[0-9]+$ ]]; then
+    echo 'Could not verify restored users in the temporary database' >&2
     exit 1
 fi
+db_exec dropdb -U "$POSTGRES_USER_VALUE" "$TRIAL_DB"
+TRIAL_CREATED=no
 
-RESTORED_USERS="unknown"
-if docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
-    RESTORED_USERS="$(docker exec "$DB_CONTAINER" psql -U "$POSTGRES_USER_VALUE" -d "$POSTGRES_DB_VALUE" -tAc "select count(*) from users;" 2>/dev/null || echo unknown)"
-else
-    RESTORED_USERS="$(compose_prod exec -T db psql -U "$POSTGRES_USER_VALUE" -d "$POSTGRES_DB_VALUE" -tAc "select count(*) from users;" 2>/dev/null || echo unknown)"
+echo -e "${BLUE}[3/4]${NC} Restoring verified backup..."
+if [ -n "$UPLOADS_BACKUP" ]; then
+    uploads_step stage <"$WORK_DIR/uploads.tar.gz"
+    UPLOADS_STAGED=yes
+    uploads_step activate </dev/null
 fi
 
+# Until this commits, any error restores the previous uploads via the EXIT trap.
+RESTORED_USERS="$(restore_database "$POSTGRES_DB_VALUE" -c 'drop schema public cascade; create schema public;')"
+UPLOADS_STAGED=no
+if [ -n "$UPLOADS_BACKUP" ]; then
+    uploads_step finish </dev/null
+fi
 echo "Restored users: $RESTORED_USERS"
 if [ "$RESTORED_USERS" = "0" ]; then
     echo -e "${YELLOW}⚠ WARNING: Restored database has 0 users${NC}"
-fi
-
-# ==============================================
-# 2. Restore Uploads (if specified)
-# ==============================================
-if [ -n "$UPLOADS_BACKUP" ]; then
-    echo -e "${BLUE}[3/4]${NC} Restoring uploads..."
-
-    if [ ! -f "$UPLOADS_BACKUP" ]; then
-        echo -e "${RED}✗ ERROR: Uploads backup file not found: $UPLOADS_BACKUP${NC}"
-        exit 1
-    fi
-
-    # Use a temporary Alpine container to restore to the uploads_data volume
-    # This will overwrite existing files in the volume
-    BACKUP_DIR_ABS="$(cd "$(dirname "$UPLOADS_BACKUP")" && pwd)"
-    if docker ps --format '{{.Names}}' | grep -qx "$APP_CONTAINER"; then
-        UPLOADS_PATH="$(resolve_uploads_path_in_container)"
-        docker run --rm \
-            --volumes-from "$APP_CONTAINER" \
-            -v "$BACKUP_DIR_ABS:/backup:ro" \
-            alpine:latest \
-            sh -c "rm -rf ${UPLOADS_PATH}/* && tar -xzf '/backup/$(basename $UPLOADS_BACKUP)' -C ${UPLOADS_PATH}"
-    else
-        UPLOADS_VOLUME="$(resolve_uploads_volume)"
-        docker run --rm \
-            -v "$UPLOADS_VOLUME:/data" \
-            -v "$BACKUP_DIR_ABS:/backup:ro" \
-            alpine:latest \
-            sh -c "rm -rf /data/* && tar -xzf '/backup/$(basename $UPLOADS_BACKUP)' -C /data"
-    fi
-
-    if [ $? -eq 0 ]; then
-        echo -e "${GREEN}✓ Uploads restored successfully${NC}"
-    else
-        echo -e "${RED}✗ ERROR: Uploads restore failed${NC}"
-        exit 1
-    fi
-else
-    echo -e "${BLUE}[3/4]${NC} Skipping uploads restore (no file specified)"
 fi
 
 # ==============================================
@@ -225,7 +268,7 @@ fi
 echo -e "${BLUE}[4/4]${NC} Restarting application services..."
 
 # Restart app container to ensure clean state
-if docker ps --format '{{.Names}}' | grep -qx "$APP_CONTAINER"; then
+if docker ps --format '{{.Names}}' | grep -Fx "$APP_CONTAINER" >/dev/null; then
     docker restart "$APP_CONTAINER" >/dev/null
 else
     compose_prod restart app

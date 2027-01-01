@@ -1262,6 +1262,19 @@ export async function getDeletedRequests() {
   return requests
 }
 
+// Date inputs are UTC calendar days. Use the next midnight as the exclusive
+// upper bound in both preview and confirmation, regardless of the server TZ.
+function deletedDateRange(dateFrom: unknown, dateTo: unknown) {
+  const day = z.iso.date()
+  const from = day.safeParse(dateFrom)
+  const to = day.safeParse(dateTo)
+  if (!from.success || !to.success || from.data > to.data) return null
+
+  const end = new Date(to.data)
+  end.setUTCDate(end.getUTCDate() + 1)
+  return { gte: new Date(from.data), lt: end }
+}
+
 /**
  * Permanently delete requests (ADMIN ONLY)
  * - Hard delete from database
@@ -1273,6 +1286,7 @@ export async function permanentlyDeleteRequests(input: {
   requestId?: string
   dateFrom?: string
   dateTo?: string
+  previewIds?: string[]
 }) {
   const adminUserId = await requireAdmin()
   if (!adminUserId) {
@@ -1283,26 +1297,41 @@ export async function permanentlyDeleteRequests(input: {
   }
 
   try {
-    let whereClause: any = { isDeleted: true }
-
-    // Apply filters based on mode
-    if (input.mode === 'single' && input.requestId) {
-      whereClause.id = input.requestId
-    } else if (input.mode === 'older_than_1_year') {
-      const oneYearAgo = new Date()
-      oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
-      whereClause.deletedAt = { lt: oneYearAgo }
-    } else if (input.mode === 'date_range' && input.dateFrom && input.dateTo) {
-      whereClause.deletedAt = {
-        gte: new Date(input.dateFrom),
-        lte: new Date(input.dateTo),
+    const invalidFilter = { success: false, error: 'Invalid permanent deletion criteria' }
+    const whereClause: Prisma.requestsWhereInput = { isDeleted: true }
+    let previewCount: number | undefined
+    switch (input?.mode) {
+      case 'single':
+        if (typeof input.requestId !== 'string' || !input.requestId.trim()) return invalidFilter
+        whereClause.id = input.requestId
+        break
+      case 'older_than_1_year': {
+        const oneYearAgo = new Date()
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
+        whereClause.deletedAt = { lt: oneYearAgo }
+        break
       }
+      case 'date_range': {
+        const range = deletedDateRange(input.dateFrom, input.dateTo)
+        const ids = z.array(z.string().min(1)).min(1).safeParse(input.previewIds)
+        if (!range || !ids.success) return invalidFilter
+        whereClause.deletedAt = range
+        whereClause.id = { in: ids.data }
+        previewCount = ids.data.length
+        break
+      }
+      case 'all':
+        break
+      default:
+        return invalidFilter
     }
-    // 'all' mode uses the base isDeleted: true filter
 
     // Count requests to be deleted
     const count = await prisma.requests.count({ where: whereClause })
 
+    if (previewCount !== undefined && count !== previewCount) {
+      return { success: false, error: 'Deletion preview changed. Preview the requests again.' }
+    }
     if (count === 0) {
       return {
         success: false,
@@ -1345,6 +1374,9 @@ export async function permanentlyDeleteRequests(input: {
         const deleteResult = await tx.requests.deleteMany({
           where: whereClause,
         })
+        if (previewCount !== undefined && deleteResult.count !== previewCount) {
+          throw new Error('Deletion preview changed during confirmation')
+        }
         
         return deleteResult
       })
@@ -1473,18 +1505,13 @@ export async function previewDeleteByDateRange(input: {
   }
 
   try {
-    const fromDate = new Date(input.dateFrom)
-    const toDate = new Date(input.dateTo)
-    // Include entire end date by setting to end of day
-    toDate.setHours(23, 59, 59, 999)
+    const range = deletedDateRange(input?.dateFrom, input?.dateTo)
+    if (!range) return { success: false, error: 'Invalid deletion date range' }
 
     const requests = await prisma.requests.findMany({
       where: {
         isDeleted: true,
-        deletedAt: {
-          gte: fromDate,
-          lte: toDate,
-        },
+        deletedAt: range,
       },
       select: {
         id: true,
